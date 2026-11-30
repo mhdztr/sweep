@@ -21,16 +21,19 @@ fn opts() -> WalkOptions {
     WalkOptions::new(pool())
 }
 
-fn seed_file(dir: &Path, rel: &str, len: u64, mtime: filetime::FileTime) -> std::path::PathBuf {
+fn seed_file(dir: &Path, rel: &str, len: u64, mtime: SystemTime) -> std::path::PathBuf {
     let p = dir.join(rel);
     std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
     std::fs::write(&p, vec![0u8; len as usize]).expect("write");
-    filetime::set_file_mtime(&p, mtime).expect("mtime");
+    std::fs::File::open(&p)
+        .expect("open mtime")
+        .set_times(std::fs::FileTimes::new().set_modified(mtime))
+        .expect("mtime");
     p
 }
 
-fn old() -> filetime::FileTime {
-    filetime::FileTime::from_system_time(SystemTime::now() - Duration::from_secs(10 * 86_400))
+fn old() -> SystemTime {
+    SystemTime::now() - Duration::from_secs(10 * 86_400)
 }
 
 #[test]
@@ -187,15 +190,18 @@ fn newest_mtime_tracked_across_entries() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let root = tmp.path().join("root");
     let now = SystemTime::now();
-    let m_old = filetime::FileTime::from_system_time(now - Duration::from_secs(200));
-    let m_mid = filetime::FileTime::from_system_time(now - Duration::from_secs(100));
-    let m_new = filetime::FileTime::from_system_time(now - Duration::from_secs(10));
+    let m_old = now - Duration::from_secs(200);
+    let m_mid = now - Duration::from_secs(100);
+    let m_new = now - Duration::from_secs(10);
     seed_file(&root, "a.bin", 1, m_old);
     seed_file(&root, "m.bin", 1, m_mid);
     let newest_path = seed_file(&root, "n.bin", 1, m_new);
     // The root dir is a counted entry too, pin its mtime old so the three
     // files decide `newest`.
-    filetime::set_file_mtime(&root, m_old).expect("mtime");
+    std::fs::File::open(&root)
+        .expect("open root mtime")
+        .set_times(std::fs::FileTimes::new().set_modified(m_old))
+        .expect("mtime");
 
     // StatInfo stores mtime as whole unix seconds, so compare truncated.
     let sec = |t: SystemTime| -> SystemTime {

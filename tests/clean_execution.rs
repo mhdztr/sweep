@@ -254,13 +254,13 @@ fn running_browser_guard_is_rechecked_and_requires_explicit_override() {
     let target = dir.path().join(".cache/firefox/cache.bin");
     std::fs::create_dir_all(target.parent().expect("parent")).expect("mkdir");
     std::fs::write(&target, b"cache").expect("write");
-    filetime::set_file_mtime(
-        &target,
-        filetime::FileTime::from_system_time(
-            std::time::SystemTime::now() - std::time::Duration::from_secs(3600),
-        ),
-    )
-    .expect("old cache mtime");
+    std::fs::File::open(&target)
+        .expect("open mtime")
+        .set_times(
+            std::fs::FileTimes::new()
+                .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)),
+        )
+        .expect("old cache mtime");
     let proc = dir.path().join(".fake-proc/42");
     std::fs::create_dir_all(&proc).expect("proc entry");
     std::fs::write(proc.join("comm"), "firefox\n").expect("comm");

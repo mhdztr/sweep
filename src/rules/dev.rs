@@ -325,7 +325,9 @@ mod tests {
     }
 
     fn age(path: &Path, modified: SystemTime) {
-        filetime::set_file_mtime(path, filetime::FileTime::from_system_time(modified))
+        std::fs::File::open(path)
+            .expect("open mtime")
+            .set_times(std::fs::FileTimes::new().set_modified(modified))
             .expect("set mtime");
     }
 

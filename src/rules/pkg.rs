@@ -604,11 +604,12 @@ mod tests {
         std::fs::write(&old, b"old").expect("old");
         std::fs::write(&fresh, b"new").expect("fresh");
         let now = std::time::SystemTime::now();
-        filetime::set_file_mtime(
-            &old,
-            filetime::FileTime::from_system_time(now - Duration::from_secs(86_400 * 2)),
-        )
-        .expect("old mtime");
+        std::fs::File::open(&old)
+            .expect("open mtime")
+            .set_times(
+                std::fs::FileTimes::new().set_modified(now - Duration::from_secs(86_400 * 2)),
+            )
+            .expect("old mtime");
         let (_, newest, errors) =
             collect_aur_tree(&src, std::fs::metadata(&src).expect("src metadata").dev());
         assert_eq!(errors, 0);

@@ -59,7 +59,7 @@ pub fn sandbox() -> Sandbox {
 // ---------------------------------------------------------------------------
 
 /// Seed a file of `len` zero bytes at `home/rel`, creating parents.
-pub fn seed(home: &Path, rel: &str, len: u64, mtime: filetime::FileTime) {
+pub fn seed(home: &Path, rel: &str, len: u64, mtime: SystemTime) {
     use std::os::unix::fs::DirBuilderExt as _;
     let p = home.join(rel);
     std::fs::DirBuilder::new()
@@ -68,7 +68,15 @@ pub fn seed(home: &Path, rel: &str, len: u64, mtime: filetime::FileTime) {
         .create(p.parent().expect("parent"))
         .expect("mkdir");
     std::fs::write(&p, vec![0u8; len as usize]).expect("write");
-    filetime::set_file_mtime(&p, mtime).expect("set mtime");
+    set_mtime(&p, mtime);
+}
+
+/// Set mtime on a file or directory through an opened handle.
+pub fn set_mtime(path: &Path, mtime: SystemTime) {
+    std::fs::File::open(path)
+        .expect("open mtime")
+        .set_times(std::fs::FileTimes::new().set_modified(mtime))
+        .expect("set mtime");
 }
 
 /// The canonical M1 scan fixture (plan §4 table). `home/.fake-tmp` and
@@ -80,9 +88,9 @@ pub fn seed(home: &Path, rel: &str, len: u64, mtime: filetime::FileTime) {
 pub fn scan_fixture(home: &Path) {
     use std::time::Duration;
     let now = SystemTime::now();
-    let old = filetime::FileTime::from_system_time(now - Duration::from_secs(10 * 86_400));
-    let hour = filetime::FileTime::from_system_time(now - Duration::from_secs(3600));
-    let fresh = filetime::FileTime::from_system_time(now);
+    let old = now - Duration::from_secs(10 * 86_400);
+    let hour = now - Duration::from_secs(3600);
+    let fresh = now;
 
     // ~/.cache
     seed(home, ".cache/app-cache/big.bin", 10_000, old);
@@ -101,9 +109,9 @@ pub fn scan_fixture(home: &Path) {
 
     // Depth-1 .cache dir mtimes drive the hot skip (300 s window): the two
     // old cache dirs must NOT look hot; fresh-entry must.
-    filetime::set_file_mtime(home.join(".cache/app-cache"), old).expect("mtime");
-    filetime::set_file_mtime(home.join(".cache/thumbnails"), old).expect("mtime");
-    filetime::set_file_mtime(home.join(".cache/fresh-entry"), fresh).expect("mtime");
+    set_mtime(&home.join(".cache/app-cache"), old);
+    set_mtime(&home.join(".cache/thumbnails"), old);
+    set_mtime(&home.join(".cache/fresh-entry"), fresh);
 }
 
 /// Recursive manifest of (kind, len, mtime_ns) keyed by absolute path.
