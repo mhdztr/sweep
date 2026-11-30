@@ -55,9 +55,10 @@
 
 ---
 
-## 2. Baseline (2026-10-19)
+## 2. Baseline before M1.5 (2026-10-19)
 
-What `.github/workflows/ci.yml` does today:
+Original pre-M1.5 state, recorded for context. What `.github/workflows/ci.yml`
+did back then:
 
 - Trigger: `push` to `main` + all `pull_request`.
 - Single `check` job on `ubuntu-latest`, stable Rust + rustfmt + clippy,
@@ -65,6 +66,14 @@ What `.github/workflows/ci.yml` does today:
   `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test --all-targets`, and a redundant `cargo test --test cli_smoke`
   mislabelled "Docs sync".
+
+**Current state (M1.5):** CI is now split into dedicated `fmt`, `clippy`,
+`test`, `doctest`, `docs`, `release-build`, and `msrv` jobs, with every
+dependency-resolving Cargo command using `--locked`. Doctests, docs, and a
+release build are verified on PRs; security tooling (`cargo deny`,
+`cargo machete`, `actionlint`, `typos`, dependency review) runs in
+`security.yml` and CodeQL, Scorecard, and beta checks run on a schedule in
+`scheduled.yml`. See §3 and §4 for the workflow and security detail.
 
 Known gaps this plan closes:
 
@@ -473,20 +482,23 @@ deliberately **not** a required check (§8).
 - [ ] New workflows pass on a PR (not a direct push).
 - [x] `actionlint` clean on every workflow file. (Locally verified on
       2026-10-20; the CI job re-verifies on every PR.)
-- [x] `cargo deny check` green with a reviewed allowlist; every ignore has a
-      crate, advisory, reason, and date. (The two `unmaintained` ignores are
-      documented in `deny.toml` and §5.1.)
+- [x] `cargo deny check` green with a reviewed allowlist. The allowlist is
+      green and `[advisories] ignore` is empty per the §5.1 R7 update; no
+      `unmaintained` ignores remain active.
 - [x] `cargo machete` green with milestone-commented ignores.
-- [ ] `cargo test --doc` runs in CI and passes. (Passes locally; CI
-      verification pending the first PR.)
-- [ ] `cargo build --release --locked` runs in CI. (Passes locally; CI
-      verification pending the first PR.)
+- [x] `cargo test --doc` runs in CI and passes (`doctest` job green on PRs
+      #10/#11/#12; run IDs 45109576790, 45408480412, 45408557033). The crate
+      currently has no doc examples, so this proves the gate is wired but does
+      not yet protect doc-example behavior.
+- [x] `cargo build --release --locked` runs in CI (`release-build` job green on
+      the same runs).
 - [ ] `release.yml` dry run produces archives, `.sha256`, SBOM, and an
       attestation, and publishes nothing.
 - [ ] `packaging.yml` dispatch run is green and skips cleanly when no PKGBUILDs
       exist (the AUR job activates at M7).
 - [ ] Branch protection + tag protection active.
-- [ ] Dependabot opens its first grouped PR.
+- [x] Dependabot opens its first grouped PRs: #11 (`cargo-all`) and #12
+      (`actions-all`).
 
 **M7 (release):**
 

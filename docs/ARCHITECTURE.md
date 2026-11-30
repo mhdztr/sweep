@@ -505,7 +505,7 @@ exit ≠ 0. `-v` adds per-rule argv + errno context.
 | `dirs` | XDG resolution (home/config/state/data) |
 | `nix` (features: fs, process) / `libc` | statvfs, flock, kill, signal setup |
 | `glob` (or `globset`) | custom rules + protected globs |
-| `filetime` | (optional) explicit mtime handling for age gates if needed |
+| `std::fs::FileTimes` | fixture mtime seeding via opened handles in tests (MSRV-safe) |
 | `thiserror` + `anyhow` | error layers |
 | `ulid` or hand-rolled ts+rand | `run_id` |
 | dev: `assert_cmd`, `predicates`, `tempfile`, `insta` (json + text), `serial_test` | tests (lock file makes tests serial where needed) |
@@ -529,7 +529,7 @@ exit ≠ 0. `-v` adds per-rule argv + errno context.
   `Ctx::home != real $HOME`** (env var `SWEEP_TEST_GUARD=1` set by harness; main
   aborts if guard present and target is real home).
 - **Rule tests:** for each rule: detect on/off scenarios, scan counts/bytes exact,
-  age gates (seeded mtimes via `filetime`), clean result + survivors.
+  age gates (seeded mtimes via `std::fs::FileTimes`), clean result + survivors.
 - **Gate tests:** PURGE wrong text → GateError(2); `--yes` does not bypass
   destructive; `--i-know-what-im-doing` does (documented behavior locked by test).
 - **Golden tests (`insta`):** `scan` table (wide/narrow/no-unicode/no-color),

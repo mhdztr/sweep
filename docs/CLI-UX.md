@@ -269,9 +269,12 @@ Standard clap: `sweep 0.1.0`, per-command help with examples section.
 > to the content **before** `Theme` paints it. With `--no-unicode` off, ordinary
 > Unicode in dynamic text (accents, CJK) is preserved exactly as before.
 >
-> This guarantee is scoped to the checklist renderer (`ui::render.rs`);
-> `scan`'s pre-existing header/footer/table chrome (`ui/mod.rs`, `ui/table.rs`)
-> is not yet ASCII-clean under the flag.
+> The same guarantee applies to `scan` table chrome (`ui::table.rs`): under
+> `--no-unicode`, header separators become `-`, footer/table separators become
+> `|`, placeholders become `-`, borders and boxes use `+-+|`, and dynamic text
+> is sanitized the same way, so the rendered table is pure ASCII. JSON output
+> (`--json`) stays schema-valid and may still contain Unicode in its data
+> fields.
 
 ### 3.1 Layout
 Header (identity + preset) → scan progress → checklist card → live total bar.
@@ -439,9 +442,10 @@ Width rules: ≥100 cols full · 60–99 drop `files`+`location`→tail · <60 t
 compact rows · `--no-unicode`: box drawing and the ellipsis (`│─┌…` → `|-+...`)
 **and** (in the checklist renderer) every non-ASCII char in dynamic text (row
 titles, guard/disabled reasons) → stripped; tier glyphs `+ ! # ~`, checkboxes
-`[x] [ ]` and `lock`/`sudo`/`warn` are always ASCII. `scan`'s header/summary
-separators (`·`) and table placeholders (`—`) remain non-ASCII under the flag
-today (deferred; see ROADMAP M3 task "ASCII-clean `scan` output"). Control chars
+`[x] [ ]` and `lock`/`sudo`/`warn` are always ASCII. `scan` table chrome is
+ASCII under the flag too: header separators `·` → `-`, footer/table
+separators `·` → `|`, placeholders `—` → `-`, box drawing → `+-+|`,
+and dynamic text is sanitized (ROADMAP M3 task "ASCII-clean `scan` output"). Control chars
 (C0 incl. `ESC`, C1 incl. `0x9b`, DEL) are always stripped from dynamic text
 regardless of the flag, so no rule title or guard reason can inject a terminal
 escape sequence.
@@ -485,7 +489,7 @@ escape sequence.
 
 - Never color-only information: tier = glyph + word + color.
 - `NO_COLOR`/`--no-color`/`TERM=dumb` → full grayscale usability.
-- `--no-unicode`/bad locale → ASCII box drawing and ellipsis, and (in the interactive checklist) all dynamic text (titles, reasons) stripped to ASCII; `scan`'s table placeholders (`—`) and separators (`·`) are not yet ASCII-clean (deferred, ROADMAP M3).
+- `--no-unicode`/bad locale → ASCII box drawing and ellipsis, and all dynamic text (titles, reasons) stripped to ASCII in both the interactive checklist and the `scan` table; `scan` header separators become `-`, footer/table separators become `|`, and placeholders become `-`. `--json` data stays schema-valid and may contain Unicode.
 - Narrow (<60) terminals: two-line rows, no columns assumed.
 - Screen readers: prompt text is plain sentences; progress bars degrade to
   "scanning (n rules)…" when not a TTY? → progress only when TTY (clean rules

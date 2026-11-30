@@ -84,9 +84,10 @@ Tasks:
       beta-toolchain build (non-blocking); advisories run weekly in
       `security.yml`.
 - [x] Dependabot (cargo + actions, grouped, weekly).
-- [ ] Repo settings: secret scanning + push protection, private vulnerability
-      reporting, branch protection (required: fmt, clippy, test, doctest, docs,
-      release-build, deny), `v*` tag protection. (Maintainer, GitHub-side.)
+- [x] Repo settings: secret scanning + push protection verified enabled.
+- [ ] Repo settings (maintainer, GitHub-side, still unchecked): private
+      vulnerability reporting, branch protection (required: fmt, clippy, test,
+      doctest, docs, release-build, deny), and `v*` tag protection.
 - [x] `SECURITY.md`, `CHANGELOG.md`; `Cargo.toml` metadata (`repository`,
       `homepage`, `rust-version` discovered with `cargo msrv`).
 - [x] `release.yml` scaffold: tag `v*` + `workflow_dispatch` dry run; build
@@ -100,18 +101,24 @@ Tasks:
       `docs/ARCHITECTURE.md` at `docs/CI-CD.md`.
 
 **Acceptance gate:**
-- [ ] New workflows pass on a PR; `actionlint` clean. (actionlint is locally
-      clean; the PR run is pending, maintainer.)
-- [x] `cargo deny check` green with a reviewed allowlist (every ignore dated and
-      justified); `cargo machete` green with milestone comments. (Both verified
-      locally 2026-10-20; two dated `unmaintained` ignores documented in
-      `deny.toml`.)
-- [ ] `cargo test --doc` and `cargo build --release --locked` run in CI.
+- [ ] New workflows pass on a PR; `actionlint` clean. (`actionlint` is locally
+      clean; PR #11's `clippy` job still fails on the deprecated `filetime`
+      mtime helper. After this branch merges, Dependabot should rebase PR #11
+      and drop the now-dead `filetime` lockfile entry; CI can then be rechecked.)
+- [x] `cargo deny check` green with a reviewed allowlist; `cargo machete` green
+      with milestone comments. (Verified locally 2026-10-20; allowlist green and
+      `[advisories] ignore` empty — no active `unmaintained` ignores, per
+      `docs/CI-CD.md` §5.1 R7 update.)
+- [x] `cargo test --doc` and `cargo build --release --locked` run in CI. The
+      `doctest` and `release-build` jobs passed on PRs #10, #11, and #12 (run
+      IDs 45109576790, 45408480412, 45408557033).
 - [ ] `release.yml` dry run produces archives + checksums + SBOM + attestation
       and publishes nothing.
 - [ ] `packaging.yml` dispatch run is green and skips cleanly when no PKGBUILDs
       exist (the AUR job activates at M7).
-- [ ] Branch and tag protection active; Dependabot opens its first grouped PR.
+- [ ] Branch and tag protection active (maintainer, GitHub-side).
+- [x] Dependabot opened its first grouped PRs: #11 (`cargo-all`) and #12
+      (`actions-all`).
 
 ## M2: Interactive clean + full safe tier
 **Goal:** the daily-driver loop works end-to-end for all 11 safe rules.
