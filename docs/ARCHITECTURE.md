@@ -321,9 +321,9 @@ walk(root):
   `TERM != dumb` ∧ (tty or `--color always`).
 - **Width handling:** `terminal_size()`; ≥100 cols → full table; 60–99 → drop
   `files` column + shorten paths with `~/…/tail`; <60 → compact list rows
-  (two-line per rule). `--no-unicode` swaps box drawing to ASCII; tier and state
-  glyphs are ASCII in every mode (D13) (`scan`'s `·`/`—` chrome is not yet
-  ASCII-clean under the flag; see ROADMAP M3).
+  (two-line per rule). `--no-unicode` swaps box drawing to ASCII and makes
+  `scan` table chrome ASCII (header separators `-`, footer/table separators
+  `|`, placeholders `-`); tier and state glyphs are ASCII in every mode (D13).
 - **Checklist:** hand-rolled prompt loop (D14) over a pure, renderer-agnostic
   `ui::checklist::Selection` state model; the frame renderer is pure
   (`ui::render::render_frame`), raw mode/keys live in `ui::tty` (D15, `libc`

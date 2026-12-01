@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     protected tmp components, and special files; real runs write an action log
     and schema-v1 history record.
   - Added execution, mutation, state, and scripted CLI tests.
+  - Completed the 11 safe rules, including guarded browser/cache/tool rules and
+    the default-off user-coredump sub-row.
+  - `--trash` stages supported file/symlink candidates in the XDG trash and
+    reports staged items separately from freed space; the existing trash rule
+    and user-journal vacuum cannot themselves be staged.
 
 - **M1.5, repo hardening + CI/CD foundation (infra only, no `sweep` behavior
   change):**
@@ -44,10 +49,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `cargo auditable` metadata survives; milestone-commented cargo-machete
     ignores.
 
-The M2 execution slice is still pre-alpha: remaining safe rules, trash, clean
-JSON, destructive gates, sudo, and the history viewer are not implemented.
+### Changed
+
+- Replaced deprecated `filetime` fixture helpers with MSRV-safe
+  `std::fs::FileTimes` via opened handles; the dependency is removed.
 
 ### Notes
+
+The M2 safe tier is implemented for all 11 safe rules; clean JSON, destructive
+gates, sudo execution, `top`, `history`, and `doctor` remain milestone work.
 
 - Version `0.1.0` is **unreleased**; this section absorbs changes until the
   first tag (M7).
