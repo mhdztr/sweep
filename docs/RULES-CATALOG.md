@@ -62,7 +62,8 @@ selection defaults only; confirmation gates remain mandatory.
 - **Protections (shared with `tmp-full`, single source `rules::tmp::PROTECTED`):**
   subdirs matching `systemd-private-*`, `snap.mount*`, `dbus-*` *sockets*;
   entries `X11-unix`, `.XIM-unix`, `.ICE-unix`; any socket/FIFO/device node
-  (`S_ISSOCK|S_ISFIFO|S_ISCHR`); `/tmp/.X*-lock`. _(Open-fd checking deferred.)_
+  (`S_ISSOCK|S_ISFIFO|S_ISCHR`); `/tmp/.X*-lock`. Open files listed under
+  `/proc/*/fd` are skipped during `tmp` scan and execution.
 - **Action:** bottom-up walker delete of non-protected entries; never follows symlinks.
 - **Age:** default **keep ≥ 1 day old** (`keep_days=1`); `--keep-days 0` cleans all non-protected.
   Execution rechecks candidate mtimes against the same keep-days value.
