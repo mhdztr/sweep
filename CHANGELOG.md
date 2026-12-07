@@ -10,51 +10,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **M3 caution-rule cleanup slice:**
-  - Added action-bearing plan items for all caution-rule cleanup paths.
-  - Added pure argv constructors for pacman, journald, orphans, Flatpak,
-    Docker, and Podman cleanup; sudo-backed halves remain deferred to M5.
-  - Added generic argv execution for non-sudo action composites, Docker volume
-    gates, report-only snapshot handling, and dedicated M3 integration tests.
+    - Added action-bearing plan items for all caution-rule cleanup paths.
+    - Added pure argv constructors for pacman, journald, orphans, Flatpak,
+      Docker, and Podman cleanup; sudo-backed halves remain deferred to M5.
+    - Added generic argv execution for non-sudo action composites, Docker volume
+      gates, report-only snapshot handling, and dedicated M3 integration tests.
 
 - **M2 safe clean execution slice:**
-  - `sweep clean --yes` and `--no-prompt` execute preset-selected safe rules
-    without requiring a TTY.
-  - Clean plans use full eligible scan candidates instead of display samples;
-    dry-run prints bounded samples and argv-shaped operations without mutation.
-  - Safe file/symlink execution re-checks allowed prefixes, never-touch roots,
-    protected tmp components, and special files; real runs write an action log
-    and schema-v1 history record.
-  - Added execution, mutation, state, and scripted CLI tests.
-  - Completed the 11 safe rules, including guarded browser/cache/tool rules and
-    the default-off user-coredump sub-row.
-  - `--trash` stages supported file/symlink candidates in the XDG trash and
-    reports staged items separately from freed space; the existing trash rule
-    and user-journal vacuum cannot themselves be staged.
+    - `sweep clean --yes` and `--no-prompt` execute preset-selected safe rules
+      without requiring a TTY.
+    - Clean plans use full eligible scan candidates instead of display samples;
+      dry-run prints bounded samples and argv-shaped operations without mutation.
+    - Safe file/symlink execution re-checks allowed prefixes, never-touch roots,
+      protected tmp components, and special files; real runs write an action log
+      and schema-v1 history record.
+    - Added execution, mutation, state, and scripted CLI tests.
+    - Completed the 11 safe rules, including guarded browser/cache/tool rules and
+      the default-off user-coredump sub-row.
+    - `--trash` stages supported file/symlink candidates in the XDG trash and
+      reports staged items separately from freed space; the existing trash rule
+      and user-journal vacuum cannot themselves be staged.
 
 - **M1.5, repo hardening + CI/CD foundation (infra only, no `sweep` behavior
   change):**
-  - `ci.yml` restructured into `fmt`, `clippy`, `test`, `doctest`, `docs`,
-    `release-build`, and `msrv` jobs with `--locked`, timeouts,
-    concurrency cancellation, and least-privilege permissions.
-  - `security.yml`: `cargo-deny` (advisories, licenses, bans, sources),
-    `cargo-machete`, `actionlint`, `typos`, and PR-only
-    `dependency-review`; weekly cron + manual dispatch.
-  - `scheduled.yml`: weekly CodeQL (Rust), OpenSSF Scorecard (SARIF), and a
-    non-blocking beta-toolchain build.
-  - `release.yml`: tag-gated (`v*`) build/package/SBOM/attestation scaffold
-    with a manual dry-run dispatch that publishes nothing; `audit-bin` job
-    proves `cargo auditable` metadata survives stripping.
-  - `packaging.yml`: PKGBUILD shellcheck + validation skeleton, skipping
-    cleanly until the M7 recipes exist.
-  - `.github/dependabot.yml`: grouped weekly `cargo` + `github-actions`
-    updates.
-  - `deny.toml`: reviewed license allowlist, `yanked = "deny"`, wildcard
-    bans, registry/source restrictions (docs/CI-CD.md §5.1).
-  - `SECURITY.md` (disclosure policy) and this changelog.
-  - `Cargo.toml`: `repository`, `homepage`, `rust-version = "1.88"`
-    (discovered), `strip = "debuginfo"` in the release profile so
-    `cargo auditable` metadata survives; milestone-commented cargo-machete
-    ignores.
+    - `ci.yml` restructured into `fmt`, `clippy`, `test`, `doctest`, `docs`,
+      `release-build`, and `msrv` jobs with `--locked`, timeouts,
+      concurrency cancellation, and least-privilege permissions.
+    - `security.yml`: `cargo-deny` (advisories, licenses, bans, sources),
+      `cargo-machete`, `actionlint`, `typos`, and PR-only
+      `dependency-review`; weekly cron + manual dispatch.
+    - `scheduled.yml`: weekly CodeQL (Rust), OpenSSF Scorecard (SARIF), and a
+      non-blocking beta-toolchain build.
+    - `release.yml`: tag-gated (`v*`) build/package/SBOM/attestation scaffold
+      with a manual dry-run dispatch that publishes nothing; `audit-bin` job
+      proves `cargo auditable` metadata survives stripping.
+    - `packaging.yml`: PKGBUILD shellcheck + validation skeleton, skipping
+      cleanly until the M7 recipes exist.
+    - `.github/dependabot.yml`: grouped weekly `cargo` + `github-actions`
+      updates.
+    - `deny.toml`: reviewed license allowlist, `yanked = "deny"`, wildcard
+      bans, registry/source restrictions (docs/CI-CD.md §5.1).
+    - `SECURITY.md` (disclosure policy) and this changelog.
+    - `Cargo.toml`: `repository`, `homepage`, `rust-version = "1.88"`
+      (discovered), `strip = "debuginfo"` in the release profile so
+      `cargo auditable` metadata survives; milestone-commented cargo-machete
+      ignores.
 
 ### Changed
 

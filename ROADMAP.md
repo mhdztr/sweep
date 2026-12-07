@@ -1,4 +1,4 @@
-# sweep: Roadmap (the *sequence*)
+# sweep: Roadmap (the _sequence_)
 
 Milestones are strictly ordered; each has an **acceptance gate** that must pass
 before the next begins. Status: `[ ] not started · [~] in progress · [x] done`.
@@ -6,9 +6,10 @@ before the next begins. Status: `[ ] not started · [~] in progress · [x] done`
 Task-level execution (files, functions, tests, commit messages) for every
 unchecked M3–M7 item lives in **Detailed execution breakdown (M3–M7)** at the
 bottom of this file. Milestone sections below stay the status summary; the
-breakdown is authoritative for *how* the work is done.
+breakdown is authoritative for _how_ the work is done.
 
 **Global Definition of Done (applies to every milestone):**
+
 - `cargo fmt --check` + `clippy -D warnings` + `cargo test` green in CI.
 - Docs in sync (RULES-CATALOG / CLI-UX / SAFETY / CI-CD match code and workflows; golden snapshots updated deliberately).
 - No new safety invariant weakened without a `CONTEXT.md` §7 revision entry.
@@ -17,10 +18,12 @@ breakdown is authoritative for *how* the work is done.
 ---
 
 ## M0: Scaffold + context docs
+
 **Goal:** repo exists at `~/Projects/sweep`, builds, CI green, all context MDs in place.
 **Depends on:** plan approval (done).
 
 Tasks:
+
 - [x] `cargo init --name sweep` at `~/Projects/sweep`; edition/MSRV set; MIT LICENSE
 - [x] Adapt plan docs → repo: `AGENTS.md`, `CONTEXT.md` (from `sweep-CONTEXT.md`),
       `ROADMAP.md` (from this file), `README.md` (elevator pitch, pre-alpha status)
@@ -34,15 +37,18 @@ Tasks:
 - [x] Seed `CONTEXT.md` decisions D1–D10 + conventions (verbatim from plan)
 
 **Acceptance gate:**
+
 - [x] `cargo build && cargo test && cargo clippy -- -D warnings` pass locally & CI.
 - [x] All 8+ docs exist at planned paths; `AGENTS.md` lists real build/test commands.
 - [x] `sweep --version` → `sweep 0.1.0`.
 
 ## M1: Scan engine + `sweep scan`
+
 **Goal:** read-only, trustworthy, pretty measurement.
 **Depends on:** M0.
 
 Tasks:
+
 - [x] `Ctx` build: config load (defaults-only path), `GlobalFlags`, `run_id`, lock acquire
 - [x] `system/`: `SystemCtx` minimal (distro id + fstype via statvfs/mounts), full detect in M5
 - [x] `scan/walker.rs`: jwalk+rayon, symlink-safe, mount-bounded, protected-list
@@ -51,7 +57,7 @@ Tasks:
       `tmp` (full protected list + age gate), `user-cache` (whitelist + hot skip),
       `thumbnails`, `trash`
 - [x] `scan/mod.rs`: run registry → `Vec<RuleResult>`, overlap accounting (`net_of`)
-for user-cache versus dedicated cache paths
+      for user-cache versus dedicated cache paths
 - [x] `ui/`: header box, `format.rs` (bytes/age), `table.rs` (wide/narrow/ascii),
       scan progress spinner
 - [x] `sweep scan` command + `--json` (schema v1, `kind:"scan"`)
@@ -61,6 +67,7 @@ for user-cache versus dedicated cache paths
       JSON required-keys test
 
 **Acceptance gate:**
+
 - [x] Real Arch machine: `sweep scan` <5 s for these roots; totals match `du` within tolerance.
       Verified on this host 2026-10-19 (EndeavourOS / Arch family): `time cargo run -- scan` =
       0.300 s wall (well under 5 s); `du -s --apparent-size` over `/tmp`, `/var/tmp`,
@@ -78,6 +85,7 @@ repeatable release path, **without changing `sweep` behavior**.
 **Depends on:** M1. **Detail:** `docs/CI-CD.md` (plan of record).
 
 Tasks:
+
 - [x] Restructure `ci.yml`: split jobs (fmt / clippy / test / doctest / docs /
       release-build), `--locked` on every dependency-resolving command,
       concurrency, timeouts, least-privilege permissions; remove the redundant
@@ -106,6 +114,7 @@ Tasks:
       `docs/ARCHITECTURE.md` at `docs/CI-CD.md`.
 
 **Acceptance gate:**
+
 - [ ] New workflows pass on a PR; `actionlint` clean. (`actionlint` is locally
       clean; PR #11's `clippy` job still fails on the deprecated `filetime`
       mtime helper. After this branch merges, Dependabot should rebase PR #11
@@ -126,12 +135,14 @@ Tasks:
       (`actions-all`).
 
 ## M2: Interactive clean + full safe tier
+
 **Goal:** the daily-driver loop works end-to-end for all 11 safe rules.
 **Depends on:** M1.5.
 **Implementation status:** complete; the real-machine destructive acceptance
 remains a maintainer-only gate.
 
 Tasks:
+
 - [x] UI glyph cleanup: no emoji in any output, tier glyphs are ASCII
       `+ ! #` unconditionally; width math + golden snapshots updated; README
       tier bullets plus CLI-UX/RULES-CATALOG/SAFETY examples updated in the
@@ -145,7 +156,7 @@ Tasks:
       gates, and sudo remain deferred.
 - [x] Presets: safe/regular/full selection logic. Per SAFETY §2 (normative), `full`
       unlocks destructive rows as **unlocked-but-unchecked** (the core does this now;
-      typed-PURGE *execution* still arrives M4, so `full` today is a selection
+      typed-PURGE _execution_ still arrives M4, so `full` today is a selection
       preview over safe+caution+destructive, no destructive run happens before M4)
 - [x] `ui/confirm.rs`: P1 summary (default cancel), abort copy, exit 2 paths (raw mode, signal handling, only `y`/`Y` proceeds, Esc/`q`/Ctrl-C/Enter/EOF abort)
 - [x] `exec/`: safe file/symlink handling, never-touch/prefix rechecks,
@@ -166,18 +177,21 @@ Tasks:
       trash, interruption, dry-run, and checklist/P1 behavior.
 
 **Acceptance gate:**
+
 - [ ] Maintainer acceptance: full interactive clean on a real machine frees
       space; do not run this automatically or as part of agent validation.
 - [x] Guard tests prove firefox-running → refused at execute (with P6 override path).
 - [x] `--dry-run` sandbox assertion holds for a representative multi-rule clean.
 
 ## M3: Caution rule library
+
 **Goal:** all 9 selectable caution rules implemented with list-first confirms.
 **Depends on:** M2.
 **Implementation status:** complete; caution-rule actions and P2 confirmations are implemented.
 **Execution tasks:** M3-T1 … M3-T6 in the detailed breakdown below.
 
 Tasks:
+
 - [x] `rules/pkg.rs`: `pacman-cache` (paccache argv, keep_versions, unprivileged scan),
       `journal-system`, `aur-builds` (src/pkg/logs, git kept, in-progress guard),
       `orphans` (list + batched argv + exclude), `flatpak-unused` (dry-run parse + split pass)
@@ -201,16 +215,19 @@ Tasks:
 - [x] Tests per rule per catalog requirement + sub-row defaults + argv snapshots
 
 **Acceptance gate:**
+
 - [x] `sweep rules list` == `docs/RULES-CATALOG.md` snapshot (CLI JSON/snapshot tests green).
 - [x] dev-artifacts: fixture proves 30d boundary, `.git` boundary, self-exclusion, excludes.
 - [x] docker volume gate proven to require typed word (unit test on gate logic).
 
 ## M4: Destructive tier + gating + history
+
 **Goal:** full purge exists, is dramatic, and is safe.
 **Depends on:** M3.
 **Execution tasks:** M4-T1 … M4-T6 in the detailed breakdown below.
 
 Tasks:
+
 - [ ] Rules: `downloads` (age rescue, xdg-user-dirs resolution, symlink refusal),
       `cache-deep` (whitelist ignored, running-guards hold), `tmp-full`,
       `pkgcache-zero`, `purge-logs` (truncate-vs-unlink)
@@ -223,16 +240,19 @@ Tasks:
       interactive, all-or-nothing abort, bypass flag behavior locked by test
 
 **Acceptance gate:**
+
 - Manual script: full-preset dry-run shows everything; typed-PURGE flow works;
   mistype aborts with zero mutations (sandbox manifest).
 - History rows match runs; pruning boundaries tested.
 
 ## M5: System pass + environment + doctor
+
 **Goal:** sudo is single, honest, tamper-checked; distros handled; diagnostics exist.
 **Depends on:** M4.
 **Execution tasks:** M5-T1 … M5-T7 in the detailed breakdown below.
 
 Tasks:
+
 - [ ] `exec/sudo.rs`: plan write (0600, digest), P4 prompt, re-exec argv, child
       validation (schema/digest/uid/detect/gates/prefixes), JSON result merge,
       pkexec fallback, decline path
@@ -247,15 +267,18 @@ Tasks:
       distro fixtures (3 os-release samples), doctor golden snapshot
 
 **Acceptance gate:**
+
 - Mixed selection = exactly one elevation (verified by counting `sudo` invocations in test double).
 - Ubuntu + Fedora VM/manual pass: correct rule subset + doctor explanations.
 
 ## M6: Extensibility + scriptability + `top`
+
 **Goal:** power users extend; scripts integrate.
 **Depends on:** M5.
 **Execution tasks:** M6-T1 … M6-T8 in the detailed breakdown below.
 
 Tasks:
+
 - [ ] `rules/custom.rs`: `[[custom]]` TOML rules (validation per ARCHITECTURE §10/§T7)
 - [ ] `sweep config init|path|edit` (+`--force`), annotated template, CONFIG.md finalized
 - [ ] Full config surface: `[scan].exclude_paths`, `[presets]`, per-rule keys all honored;
@@ -267,15 +290,18 @@ Tasks:
 - [ ] Tests: custom rule happy/sad paths, precedence matrix, top output golden
 
 **Acceptance gate:**
+
 - A TOML-only rule appears in checklist and cleans correctly (integration test).
 - Every error string in CLI-UX §5 exists verbatim (snapshot).
 
 ## M7: Ship (v0.1.0)
+
 **Goal:** installable on a fresh Arch box, zero-config, documented.
 **Depends on:** M6.
 **Execution tasks:** M7-T1 … M7-T6 in the detailed breakdown below.
 
 Tasks:
+
 - [ ] Full test matrix pass: unit/integration/golden/gate; coverage review of every rule (26 base + 3 family rules)
 - [ ] `sweep completion bash|zsh|fish` generation + packaged; man page (clap_mangen)
 - [ ] `dist/sweep.service` + `sweep.timer` (report-only default: `sweep scan --json`
@@ -299,6 +325,7 @@ Tasks:
 scope). Do not add Flatpak packaging or CI.
 
 **Acceptance gate (release):**
+
 - Fresh Arch VM: AUR install (`sweep-bin`) → `sweep doctor` clean → `sweep clean`
   end-to-end without config → frees space → history entry exists → `man sweep`
   renders → completions tab-work → timer enable → journal report appears.
@@ -310,28 +337,30 @@ scope). Do not add Flatpak packaging or CI.
 ---
 
 ## Dependency graph
+
 ```
 M0 → M1 → M1.5 → M2 → M3 → M4 → M5 → M6 → M7
           (infra)  (safe) (caution) (destructive) (sudo/distro) (ext/top) (ship)
 ```
+
 No parallelization planned (single dev, sequential keeps safety invariants
 coherent). M1.5 is infrastructure-only and must not touch `sweep` behavior.
 
 ## Risk register
 
-| Risk | Impact | Mitigation |
-|---|---|---|
-| inquire custom renderer limitations | checklist UX缩水 | spike in M2 first task; fallback = simple own prompt loop on raw tty (termios) |
-| sudo re-exec complexity | M5 slip | child runs fine unprivileged in tests; pkexec fallback; decline path always works |
-| dev-artifacts walk too slow on huge homes | UX regression | progress + exclude_paths + budget 30 s; can ship behind caution with scan note |
-| docker/podman JSON drift | wrong previews | list-first always shows raw `system df` table as fallback |
-| docs drift | trust loss | CI snapshot `rules list` vs docs table |
-| jwalk/mount-boundary edge cases | wrong deletions | walker tests + execution-time prefix re-check (defense in depth) |
-| AUR package maintenance | adoption | `-bin` first, source pkg optional |
-| Flatpak sandbox conflict | shipping a lesser product under the same name | D11: not packaged before 1.0; revisit only with a home-only scope |
-| Security-check noise (licenses, duplicates) | red CI ignored | reviewed `deny.toml` allowlist; duplicates warn first; advisories on a schedule |
-| Release automation failure | bad artifacts in the wild | dry run before every tag; draft releases; reviewer environment; never reuse a tag |
-| CI cannot test Arch/sudo | false confidence | documented out-of-scope list (`docs/CI-CD.md` §11); M7 manual VM matrix is the gate |
+| Risk                                        | Impact                                        | Mitigation                                                                          |
+| ------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------- |
+| inquire custom renderer limitations         | checklist UX缩水                              | spike in M2 first task; fallback = simple own prompt loop on raw tty (termios)      |
+| sudo re-exec complexity                     | M5 slip                                       | child runs fine unprivileged in tests; pkexec fallback; decline path always works   |
+| dev-artifacts walk too slow on huge homes   | UX regression                                 | progress + exclude_paths + budget 30 s; can ship behind caution with scan note      |
+| docker/podman JSON drift                    | wrong previews                                | list-first always shows raw `system df` table as fallback                           |
+| docs drift                                  | trust loss                                    | CI snapshot `rules list` vs docs table                                              |
+| jwalk/mount-boundary edge cases             | wrong deletions                               | walker tests + execution-time prefix re-check (defense in depth)                    |
+| AUR package maintenance                     | adoption                                      | `-bin` first, source pkg optional                                                   |
+| Flatpak sandbox conflict                    | shipping a lesser product under the same name | D11: not packaged before 1.0; revisit only with a home-only scope                   |
+| Security-check noise (licenses, duplicates) | red CI ignored                                | reviewed `deny.toml` allowlist; duplicates warn first; advisories on a schedule     |
+| Release automation failure                  | bad artifacts in the wild                     | dry run before every tag; draft releases; reviewer environment; never reuse a tag   |
+| CI cannot test Arch/sudo                    | false confidence                              | documented out-of-scope list (`docs/CI-CD.md` §11); M7 manual VM matrix is the gate |
 
 ## Parking lot (explicitly deferred past 0.1)
 
@@ -368,17 +397,17 @@ Those are maintainer-only acceptance items, listed in §14.
 Branch `docs/repo-polish`, in sync with `origin/docs/repo-polish` (HEAD
 `0e7f4a0`); untracked `.agent/`, `.vscode/`, and `skills/` must be preserved.
 
-| Area | What actually exists | What M3–M7 must finish |
-|---|---|---|
-| Rule registry | 26 rules in `src/rules/mod.rs`; 21 real scans, 5 destructive placeholders | actions + destructive scans |
-| Caution scans | `pkg.rs`, `containers.rs`, `dev.rs`, `steam.rs`, `snapshots.rs` scan real data | argv/action wiring, sub-row defaults, per-catalog tests |
-| Execution | `exec::execute` deletes path candidates; special-cases `journal-user`; skips `needs_sudo` | action dispatch, destructive gates, one sudo pass |
-| Validation | `Plan::validate` refuses destructive, sudo, flatpak, docker, podman | replace refusals with verified gates |
-| Sudo | `exec/sudo.rs::run_system_pass()` returns `Ok(())` | full plan-file protocol + child validation |
-| System | `system/mod.rs` classification only; no `distro.rs`, `snapper.rs`, `fs.rs` | split modules, family rules, doctor, snapper |
-| CLI stubs | `top`, `history`, `doctor`, `config *` return `not_yet(...)` | implement all four |
-| JSON | `scan --json` only | clean/top/history reports |
-| Packaging | `packaging/README.md` only; workflows scaffolded | man page, units, AUR recipes, release finalise |
+| Area          | What actually exists                                                                      | What M3–M7 must finish                                  |
+| ------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Rule registry | 26 rules in `src/rules/mod.rs`; 21 real scans, 5 destructive placeholders                 | actions + destructive scans                             |
+| Caution scans | `pkg.rs`, `containers.rs`, `dev.rs`, `steam.rs`, `snapshots.rs` scan real data            | argv/action wiring, sub-row defaults, per-catalog tests |
+| Execution     | `exec::execute` deletes path candidates; special-cases `journal-user`; skips `needs_sudo` | action dispatch, destructive gates, one sudo pass       |
+| Validation    | `Plan::validate` refuses destructive, sudo, flatpak, docker, podman                       | replace refusals with verified gates                    |
+| Sudo          | `exec/sudo.rs::run_system_pass()` returns `Ok(())`                                        | full plan-file protocol + child validation              |
+| System        | `system/mod.rs` classification only; no `distro.rs`, `snapper.rs`, `fs.rs`                | split modules, family rules, doctor, snapper            |
+| CLI stubs     | `top`, `history`, `doctor`, `config *` return `not_yet(...)`                              | implement all four                                      |
+| JSON          | `scan --json` only                                                                        | clean/top/history reports                               |
+| Packaging     | `packaging/README.md` only; workflows scaffolded                                          | man page, units, AUR recipes, release finalise          |
 
 **Ground truth to re-read before M3-T1:** `ROADMAP.md` (M3–M7),
 `docs/RULES-CATALOG.md`, `docs/SAFETY.md`, `docs/CLI-UX.md` §2.5/§4/§5/§6,
@@ -533,12 +562,12 @@ future refactor moves the whole pipeline to `Arc<str>`, delete the leak.
 
 ## 2. Tech stack additions
 
-| Crate | Why | Where |
-|---|---|---|
-| `sha2 = "0.10"` | sudo plan digest | `Cargo.toml` dependencies |
-| `clap_mangen = "0.3"` | man page (already listed, still ignored by machete) | M7 hidden command |
-| `insta` | argv/output snapshots (already dev-dep) | tests |
-| `tempfile` | sandboxes (already dev-dep) | tests |
+| Crate                 | Why                                                 | Where                     |
+| --------------------- | --------------------------------------------------- | ------------------------- |
+| `sha2 = "0.10"`       | sudo plan digest                                    | `Cargo.toml` dependencies |
+| `clap_mangen = "0.3"` | man page (already listed, still ignored by machete) | M7 hidden command         |
+| `insta`               | argv/output snapshots (already dev-dep)             | tests                     |
+| `tempfile`            | sandboxes (already dev-dep)                         | tests                     |
 
 No async runtime, no HTTP client, no shell invocation. `sha2` is the only new
 runtime dependency; update `deny.toml` only if the license check needs it (it
@@ -549,6 +578,7 @@ does not: `sha2` is MIT/Apache-2.0).
 ## 3. File map
 
 **Modify**
+
 - `src/rules/mod.rs` — action model, `Detect::Guarded`, registry additions.
 - `src/scan/mod.rs` — carry `action`/`guarded` through `RuleScan`/`RuleResult`.
 - `src/exec/mod.rs` — action dispatch, gate validation, sudo merge.
@@ -575,6 +605,7 @@ does not: `sha2` is MIT/Apache-2.0).
 - `ROADMAP.md`, `CHANGELOG.md`, `README.md`, `docs/*.md` — status sync.
 
 **Add**
+
 - `src/system/distro.rs` — os-release parsing + families.
 - `src/system/snapper.rs` — config/snapshot sizing.
 - `src/system/fs.rs` — `du`-style usage and statvfs helper (if not in `fsinfo`).
@@ -740,6 +771,7 @@ cargo test --test m3_rules pacman_cache_argv_keeps_configured_versions --locked
 - [ ] **Step 3: Implement**
 
 `pkg.rs`:
+
 - `pacman_cache_command(keep, root) -> CommandSpec` with
   `["-rk{keep}", "--cachedir", root]`, `sudo: true`, `measure: [root]`.
   `PacmanCacheRule::scan` sets `action: Some(CleanAction::Sudo(Command(...)))`.
@@ -752,11 +784,11 @@ cargo test --test m3_rules pacman_cache_argv_keeps_configured_versions --locked
   contain the same packages in the same order.
 - `FlatpakUnusedRule::scan` sets
   `Composite([Command(flatpak uninstall --unused -y), Sudo(Command(flatpak
-  uninstall --system --unused -y))])`. Skip a half when the dry-run output
+uninstall --system --unused -y))])`. Skip a half when the dry-run output
   says that installation has no unused refs.
 - Migrate `journal_user` from the `execute` special case to
   `CleanAction::Command { program: "journalctl", args: ["--user",
-  "--vacuum-size=<max>"] }`; delete `run_user_journal`/`journal_usage` only
+"--vacuum-size=<max>"] }`; delete `run_user_journal`/`journal_usage` only
   after the generic command runner exists in 3.4. Until then keep the special
   case behind `action.is_none()` so no behaviour changes.
 
@@ -798,6 +830,7 @@ fn dev_artifacts_only_emits_captured_candidates() { /* ... */ }
 - [ ] **Step 2: Implement**
 
 `containers.rs`:
+
 - `docker_action(rootless: bool) -> CleanAction` composite of
   `docker image prune -af`, `docker builder prune -af`,
   `docker container prune -f`, and `docker volume prune -f` with
@@ -985,11 +1018,11 @@ fn purge_logs_marks_live_logs_for_truncation() { /* ... */ }
   per-item `skipped` entries from `del`.
 - `pkgcache_zero`: scan with `paccache --dryrun -rk0` when present; action
   `Sudo(Command(paccache -rk0))`; fallback `Sudo(Command(pacman -Scc
-  --noconfirm))` when `paccache` is absent, with the catalog warning line in
+--noconfirm))` when `paccache` is absent, with the catalog warning line in
   `info.note`.
 - `purge_logs`: scan `/var/log`; partition regular live files (truncate) from
   rotated archives (delete); action `Sudo(Composite([TruncatePaths(live),
-  DeletePaths(archives), Command(journalctl --vacuum-size=0)]))`.
+DeletePaths(archives), Command(journalctl --vacuum-size=0)]))`.
   `rule.action` carries the partition so `--dry-run` can print both lists.
 
 - [ ] **Step 3: Verify**
@@ -1324,7 +1357,7 @@ git commit -m "feat: run batched system pass"
 **Files:** `src/system/proc.rs`, `src/exec/del.rs`, `tests/m5_sudo.rs`.
 
 - [ ] Add `pub fn open_fds_under(proc_root: &Path, root: &Path) ->
-      io::Result<Vec<PathBuf>>` that reads `/proc/*/fd` symlinks and returns
+    io::Result<Vec<PathBuf>>` that reads `/proc/*/fd` symlinks and returns
       targets under `root`.
 - [ ] Immediately before every unlink in `del`, re-check: prefix, never-touch,
       symlink ancestor, open-fd, and age gate. A file that became open after
@@ -1607,7 +1640,7 @@ git commit -m "feat: complete json reports"
 - [ ] Measure before changing: run `sweep scan` three times on a fixture home
       and record wall time in the commit message.
 - [ ] Add only bounded memoization: a per-run `Mutex<HashMap<(PathBuf,
-      SystemTime), WalkStats>>` for identical roots; skip it when the key set
+    SystemTime), WalkStats>>` for identical roots; skip it when the key set
       is empty. Do not add a persistent cache (v0.1 contract).
 - [ ] Add a `criterion` bench only if the dev-dependency cost is accepted;
       otherwise keep the measurement as a `#[ignore]` test and document it.
@@ -1770,13 +1803,13 @@ git diff --check
 
 Milestone-specific additions:
 
-| Milestone | Extra commands |
-|---|---|
-| M3 | `cargo test --test m3_rules --locked`; `rules list` snapshot diff |
-| M4 | `cargo test --test m4_gates --locked`; mutation-free manifest check |
-| M5 | `cargo test --test m5_sudo --test m5_distro --test m5_doctor --locked` |
-| M6 | `cargo test --test m6_custom --test m6_config --test m6_top --test m6_json --locked` |
-| M7 | `cargo test --test docs_sync --locked`; local artifact generation |
+| Milestone | Extra commands                                                                       |
+| --------- | ------------------------------------------------------------------------------------ |
+| M3        | `cargo test --test m3_rules --locked`; `rules list` snapshot diff                    |
+| M4        | `cargo test --test m4_gates --locked`; mutation-free manifest check                  |
+| M5        | `cargo test --test m5_sudo --test m5_distro --test m5_doctor --locked`               |
+| M6        | `cargo test --test m6_custom --test m6_config --test m6_top --test m6_json --locked` |
+| M7        | `cargo test --test docs_sync --locked`; local artifact generation                    |
 
 ---
 
@@ -1785,15 +1818,16 @@ Milestone-specific additions:
 Commit after each task (messages above). Push after each milestone gate is
 green, not after every task:
 
-| Push | After | Branch |
-|---|---|---|
-| 1 | M3 gate | `origin/docs/repo-polish` |
-| 2 | M4 gate | same |
-| 3 | M5 gate | same |
-| 4 | M6 gate | same |
-| 5 | M7 code gate | same |
+| Push | After        | Branch                    |
+| ---- | ------------ | ------------------------- |
+| 1    | M3 gate      | `origin/docs/repo-polish` |
+| 2    | M4 gate      | same                      |
+| 3    | M5 gate      | same                      |
+| 4    | M6 gate      | same                      |
+| 5    | M7 code gate | same                      |
 
 Rules:
+
 - Stage explicit paths; never `git add -A`.
 - No empty commits.
 - No force-push, no tags, no release publication.
@@ -1805,16 +1839,16 @@ Rules:
 
 ## 12. Risk register and stop conditions
 
-| Risk | Mitigation | Stop condition |
-|---|---|---|
-| Action model refactor breaks safe clean | 3.1 verifies all M2 suites before new behaviour | any M2 regression |
-| Destructive gate bypass | 4.2 tests `--yes`, wrong text, all-or-nothing | any mutation on abort |
-| Sudo plan tampering | digest + uid + TTL + allowlist + detect re-run | child accepts a bad plan |
-| `/proc` race | re-check immediately before unlink | survivor test fails |
-| Distro rules on the wrong family | fixture matrix | wrong rule active |
-| Custom rule escapes protected roots | validation server-side + test | protected root accepted |
-| JSON stdout contamination | one-doc tests | any extra byte on stdout |
-| Packaging drift | docs-sync test + CI-CD §7.1 | archive missing an artifact |
+| Risk                                    | Mitigation                                      | Stop condition              |
+| --------------------------------------- | ----------------------------------------------- | --------------------------- |
+| Action model refactor breaks safe clean | 3.1 verifies all M2 suites before new behaviour | any M2 regression           |
+| Destructive gate bypass                 | 4.2 tests `--yes`, wrong text, all-or-nothing   | any mutation on abort       |
+| Sudo plan tampering                     | digest + uid + TTL + allowlist + detect re-run  | child accepts a bad plan    |
+| `/proc` race                            | re-check immediately before unlink              | survivor test fails         |
+| Distro rules on the wrong family        | fixture matrix                                  | wrong rule active           |
+| Custom rule escapes protected roots     | validation server-side + test                   | protected root accepted     |
+| JSON stdout contamination               | one-doc tests                                   | any extra byte on stdout    |
+| Packaging drift                         | docs-sync test + CI-CD §7.1                     | archive missing an artifact |
 
 Hard stops: a safety invariant in `AGENTS.md` is violated; a test requires
 sudo/network; a task cannot be verified on this host (record it, do not fake
@@ -1837,6 +1871,7 @@ it); the same failure persists across two fix attempts.
 ## 14. Maintainer-only items (do not run, do not mark done)
 
 ### M1.5 GitHub-side
+
 - [ ] Enable private vulnerability reporting.
 - [ ] Protect `main` (required checks, no force-push, no deletion).
 - [ ] Protect `v*` tags (no update/delete).
@@ -1845,13 +1880,16 @@ it); the same failure persists across two fix attempts.
       `packaging.yml` and record the URLs.
 
 ### M2 real-machine acceptance
+
 - [ ] Full interactive clean on a real machine frees space.
 - [ ] Do not automate this; the agent must never run it.
 
 ### M5 environment acceptance
+
 - [ ] Ubuntu and Fedora VM/manual pass: correct rule subset and doctor copy.
 
 ### M7 release acceptance
+
 - [ ] Fresh Arch VM: AUR `sweep-bin` install → `sweep doctor` clean →
       `sweep clean` end-to-end without config → history entry → `man sweep` →
       completions → timer → journal report.
