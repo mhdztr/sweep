@@ -237,6 +237,19 @@ pub fn remove_items(
             skipped.push(format!("symlink ancestor: {}", path.display()));
             continue;
         }
+        if let Ok(metadata) = fs::symlink_metadata(path)
+            && metadata.file_type().is_symlink()
+        {
+            skipped.push(format!("skipped (symlink): {}", path.display()));
+            continue;
+        }
+        if let Some(proc_root) = ctx.proc_root.as_deref()
+            && let Ok(open) = crate::system::proc::open_files(proc_root)
+            && open.contains(path)
+        {
+            skipped.push(format!("skipped (open fd): {}", path.display()));
+            continue;
+        }
         match fs::symlink_metadata(path) {
             Ok(meta) => {
                 let kind = entry_kind(&meta.file_type());

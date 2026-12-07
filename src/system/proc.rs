@@ -125,6 +125,13 @@ pub fn open_files(proc_root: &Path) -> io::Result<BTreeSet<PathBuf>> {
     Ok(result)
 }
 
+pub fn open_fds_under(proc_root: &Path, root: &Path) -> io::Result<BTreeSet<PathBuf>> {
+    Ok(open_files(proc_root)?
+        .into_iter()
+        .filter(|path| path.starts_with(root))
+        .collect())
+}
+
 pub fn is_open_file(path: &Path) -> bool {
     open_files(Path::new("/proc")).map_or(true, |files| files.contains(path))
 }
@@ -157,6 +164,21 @@ mod tests {
                 .expect("open files")
                 .contains(target.path())
         );
+    }
+
+    #[test]
+    fn open_fds_under_is_scoped_to_the_requested_root() {
+        let proc = tempfile::tempdir().expect("proc root");
+        let process = proc.path().join("42/fd");
+        std::fs::create_dir_all(&process).expect("fd directory");
+        let root = tempfile::tempdir().expect("root");
+        let inside = root.path().join("inside");
+        std::fs::write(&inside, b"open").expect("inside");
+        std::os::unix::fs::symlink(&inside, process.join("3")).expect("fd link");
+        let outside = tempfile::NamedTempFile::new().expect("outside");
+        std::os::unix::fs::symlink(outside.path(), process.join("4")).expect("outside fd link");
+        let files = open_fds_under(proc.path(), root.path()).expect("scoped open fds");
+        assert_eq!(files, BTreeSet::from([inside]));
     }
 
     #[test]

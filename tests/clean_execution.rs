@@ -126,7 +126,10 @@ fn execution_refuses_protected_and_never_touch_paths_without_following_symlinks(
             .iter()
             .any(|error| error.contains("non-normalized path"))
     );
-    assert!(!link.exists(), "the link itself may be unlinked");
+    assert!(
+        link.exists(),
+        "a symlink itself must survive M5 TOCTOU rechecks"
+    );
     assert!(outside_target.exists(), "the symlink target must survive");
     assert!(user_data.exists(), "never-touch user data must survive");
     assert!(
