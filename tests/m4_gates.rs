@@ -122,6 +122,74 @@ fn purge_logs_partitions_live_and_archives() {
 }
 
 #[test]
+fn p3_and_p5_render_exact_typed_copy() {
+    let theme = sweep::ui::Theme {
+        color: false,
+        unicode: false,
+    };
+    let p3 = sweep::ui::confirm::RuleConfirmItem {
+        id: "downloads",
+        title: "Entire ~/Downloads",
+        bytes: 1024,
+        files: 2,
+        note: None,
+        samples: vec!["/tmp/x".into()],
+        needs_sudo: false,
+    };
+    let p3_text = sweep::ui::confirm::render_p3(&p3, &theme);
+    assert!(p3_text.contains("warn DESTRUCTIVE: downloads"));
+    assert!(p3_text.contains("Type PURGE to confirm"));
+
+    let p5 = sweep::ui::confirm::ConfirmItem {
+        id: "docker",
+        bytes: 2048,
+        needs_sudo: false,
+        trash: false,
+    };
+    let p5_text = sweep::ui::confirm::render_p5(&p5, &theme);
+    assert!(p5_text.contains("warn VOLUMES"));
+    assert!(p5_text.contains("Type volumes to confirm"));
+}
+
+#[test]
+fn destructive_plan_requires_purge_ack() {
+    use std::collections::BTreeMap;
+    use sweep::exec::{GateAck, Plan, PlanItem};
+    use sweep::rules::{CleanAction, Tier};
+
+    let plan = Plan {
+        selected: vec![PlanItem {
+            id: "downloads",
+            needs_sudo: false,
+            tier: Tier::Destructive,
+            action: CleanAction::DeletePaths(vec!["/tmp/x".into()]),
+            paths: vec!["/tmp/x".into()],
+            purge_ack: false,
+            volume_confirmed: false,
+            guard_overridden: false,
+        }],
+        gate_ack: BTreeMap::new(),
+        keep_days: Some(1),
+        dry_run: true,
+        trash: false,
+        schema: sweep::SCHEMA_VERSION,
+    };
+    assert!(plan.validate().is_err());
+
+    let mut acknowledged = plan;
+    acknowledged.gate_ack.insert(
+        "downloads".into(),
+        GateAck {
+            purge_typed: true,
+            caution_confirmed: false,
+            volume_confirmed: false,
+            at: std::time::SystemTime::now(),
+        },
+    );
+    assert!(acknowledged.validate().is_ok());
+}
+
+#[test]
 fn destructive_actions_are_available_in_rule_results() {
     let temp = tempfile::tempdir().expect("home");
     let mut ctx = Ctx::for_test(temp.path().to_path_buf());

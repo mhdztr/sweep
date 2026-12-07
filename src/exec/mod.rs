@@ -42,6 +42,7 @@ impl From<ExitCode> for i32 {
 pub struct GateAck {
     pub purge_typed: bool,
     pub caution_confirmed: bool,
+    pub volume_confirmed: bool,
     pub at: SystemTime,
 }
 
@@ -77,14 +78,17 @@ impl Plan {
                 crate::SCHEMA_VERSION
             )));
         }
-        if self
-            .selected
-            .iter()
-            .any(|item| item.tier == Tier::Destructive)
-        {
-            return Err(ExecError::Other(
-                "destructive rules require the typed PURGE gate".to_string(),
-            ));
+        if let Some(item) = self.selected.iter().find(|item| {
+            item.tier == Tier::Destructive
+                && !self
+                    .gate_ack
+                    .get(item.id)
+                    .is_some_and(|ack| ack.purge_typed)
+        }) {
+            return Err(ExecError::Other(format!(
+                "{} requires the typed PURGE gate",
+                item.id
+            )));
         }
         if self.selected.iter().any(|item| {
             item.tier == Tier::Caution
@@ -97,11 +101,14 @@ impl Plan {
                 "caution rules require per-rule confirmation".to_string(),
             ));
         }
-        if let Some(item) = self
-            .selected
-            .iter()
-            .find(|item| item.action.contains_volume_gate() && !item.volume_confirmed)
-        {
+        if let Some(item) = self.selected.iter().find(|item| {
+            item.action.contains_volume_gate()
+                && !self
+                    .gate_ack
+                    .get(item.id)
+                    .is_some_and(|ack| ack.volume_confirmed)
+                && !item.volume_confirmed
+        }) {
             return Err(ExecError::Other(format!(
                 "{} cleanup requires the volume confirmation",
                 item.id

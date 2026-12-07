@@ -358,6 +358,61 @@ pub fn render_p6(items: &[GuardConfirmItem], theme: &Theme) -> String {
     out
 }
 
+pub fn render_p3(item: &RuleConfirmItem, theme: &Theme) -> String {
+    let mut out = format!(
+        "  warn DESTRUCTIVE: {}\n",
+        sanitize_text(item.id, theme.unicode)
+    );
+    out.push_str(&format!(
+        "  {} · {} · {}\n",
+        sanitize_text(item.title, theme.unicode),
+        format_bytes(item.bytes),
+        item.files
+    ));
+    for sample in item.samples.iter().take(20) {
+        out.push_str(&format!("  {}\n", sanitize_text(sample, theme.unicode)));
+    }
+    out.push_str("  This is permanent. Type PURGE to confirm (Enter/cancel aborts): ");
+    out
+}
+
+pub fn confirm_p3(item: &RuleConfirmItem, theme: &Theme) -> io::Result<ConfirmOutcome> {
+    let answer = inquire::Text::new(&render_p3(item, theme))
+        .prompt_skippable()
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    match answer {
+        Some(answer) if answer == "PURGE" => Ok(ConfirmOutcome::Proceed),
+        _ => {
+            eprintln!("aborted (text mismatch): nothing was deleted");
+            Ok(ConfirmOutcome::Abort)
+        }
+    }
+}
+
+pub fn render_p5(item: &ConfirmItem, theme: &Theme) -> String {
+    let mut out = String::from("  warn VOLUMES: Docker/Podman volume pruning is permanent.\n");
+    out.push_str(&format!(
+        "  {} · {}\n",
+        sanitize_text(item.id, theme.unicode),
+        format_bytes(item.bytes)
+    ));
+    out.push_str("  Type volumes to confirm (Enter/cancel aborts): ");
+    out
+}
+
+pub fn confirm_p5(item: &ConfirmItem, theme: &Theme) -> io::Result<ConfirmOutcome> {
+    let answer = inquire::Text::new(&render_p5(item, theme))
+        .prompt_skippable()
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    match answer {
+        Some(answer) if answer == "volumes" => Ok(ConfirmOutcome::Proceed),
+        _ => {
+            eprintln!("aborted (text mismatch): nothing was deleted");
+            Ok(ConfirmOutcome::Abort)
+        }
+    }
+}
+
 pub fn confirm_p6(items: &[GuardConfirmItem], theme: &Theme) -> io::Result<ConfirmOutcome> {
     run_yes_no(&render_p6(items, theme))
 }

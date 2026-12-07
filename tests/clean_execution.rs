@@ -194,6 +194,7 @@ fn plan_validation_requires_caution_confirmation() {
         GateAck {
             purge_typed: false,
             caution_confirmed: true,
+            volume_confirmed: false,
             at: std::time::SystemTime::now(),
         },
     );
@@ -211,6 +212,7 @@ fn plan_validation_accepts_external_caution_actions() {
             GateAck {
                 purge_typed: false,
                 caution_confirmed: true,
+                volume_confirmed: false,
                 at: std::time::SystemTime::now(),
             },
         );

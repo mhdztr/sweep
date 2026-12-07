@@ -112,7 +112,50 @@ pub fn run(root: Root, only: &[String], exclude: &[String], no_prompt: bool) -> 
             );
             return 1;
         }
-        let gate_ack = caution_acknowledgements(&items, &out.results);
+        let destructive: Vec<_> = items
+            .iter()
+            .filter(|item| {
+                out.results.iter().any(|result| {
+                    result.id == item.id && result.tier == crate::rules::Tier::Destructive
+                })
+            })
+            .collect();
+        if !destructive.is_empty() {
+            if !ctx.flags.i_know_what_im_doing {
+                eprintln!(
+                    "--yes does not confirm destructive rules; re-run with --preset full --i-know-what-im-doing for scripting"
+                );
+                return 2;
+            }
+            eprintln!(
+                "warning: --i-know-what-im-doing unlocks destructive rules; the typed PURGE gate still applies"
+            );
+        }
+        let mut gate_ack = caution_acknowledgements(&items, &out.results);
+        for item in &destructive {
+            gate_ack.insert(
+                item.id.to_string(),
+                GateAck {
+                    purge_typed: false,
+                    caution_confirmed: false,
+                    volume_confirmed: false,
+                    at: std::time::SystemTime::now(),
+                },
+            );
+        }
+        if ctx.flags.i_know_what_im_doing && !destructive.is_empty() {
+            for item in &destructive {
+                gate_ack.insert(
+                    item.id.to_string(),
+                    GateAck {
+                        purge_typed: true,
+                        caution_confirmed: false,
+                        volume_confirmed: false,
+                        at: std::time::SystemTime::now(),
+                    },
+                );
+            }
+        }
         return execute_selected(&ctx, &out.results, &items, gate_ack);
     }
 
@@ -249,6 +292,7 @@ pub fn run(root: Root, only: &[String], exclude: &[String], no_prompt: bool) -> 
                             GateAck {
                                 purge_typed: false,
                                 caution_confirmed: true,
+                                volume_confirmed: false,
                                 at: std::time::SystemTime::now(),
                             },
                         );
@@ -266,6 +310,76 @@ pub fn run(root: Root, only: &[String], exclude: &[String], no_prompt: bool) -> 
                 }
                 Ok(ConfirmOutcome::Abort) => 2,
                 Ok(ConfirmOutcome::Proceed) => {
+                    for item in &items {
+                        let Some(result) = out.results.iter().find(|result| result.id == item.id)
+                        else {
+                            continue;
+                        };
+                        if result.tier == crate::rules::Tier::Destructive {
+                            let confirm_item = confirm::RuleConfirmItem {
+                                id: result.id,
+                                title: result.title,
+                                bytes: result.info.bytes,
+                                files: result.info.files,
+                                note: result.info.note.clone(),
+                                samples: result
+                                    .info
+                                    .samples
+                                    .iter()
+                                    .map(|path| path.display().to_string())
+                                    .collect(),
+                                needs_sudo: result.needs_sudo,
+                            };
+                            match confirm::confirm_p3(&confirm_item, &theme) {
+                                Ok(ConfirmOutcome::Proceed) => {
+                                    gate_ack.insert(
+                                        item.id.to_string(),
+                                        GateAck {
+                                            purge_typed: true,
+                                            caution_confirmed: false,
+                                            volume_confirmed: false,
+                                            at: std::time::SystemTime::now(),
+                                        },
+                                    );
+                                }
+                                Ok(ConfirmOutcome::Abort) => return 2,
+                                Err(error) => {
+                                    eprintln!("error: {error}");
+                                    return 1;
+                                }
+                            }
+                        }
+                        if result
+                            .action
+                            .as_ref()
+                            .is_some_and(|action| action.contains_volume_gate())
+                        {
+                            let confirm_item = ConfirmItem {
+                                id: result.id,
+                                bytes: result.info.bytes,
+                                needs_sudo: result.needs_sudo,
+                                trash: ctx.flags.trash,
+                            };
+                            match confirm::confirm_p5(&confirm_item, &theme) {
+                                Ok(ConfirmOutcome::Proceed) => {
+                                    gate_ack
+                                        .entry(item.id.to_string())
+                                        .and_modify(|ack| ack.volume_confirmed = true)
+                                        .or_insert(GateAck {
+                                            purge_typed: false,
+                                            caution_confirmed: false,
+                                            volume_confirmed: true,
+                                            at: std::time::SystemTime::now(),
+                                        });
+                                }
+                                Ok(ConfirmOutcome::Abort) => return 2,
+                                Err(error) => {
+                                    eprintln!("error: {error}");
+                                    return 1;
+                                }
+                            }
+                        }
+                    }
                     execute_selected(&ctx, &out.results, &items, gate_ack)
                 }
             }
@@ -366,6 +480,7 @@ fn caution_acknowledgements(
                 GateAck {
                     purge_typed: false,
                     caution_confirmed: true,
+                    volume_confirmed: false,
                     at,
                 },
             );
