@@ -581,6 +581,81 @@ fn parse_flatpak_dry_run(output: &str) -> (Vec<String>, u64) {
     (refs, bytes)
 }
 
+macro_rules! distro_cache_rule {
+    ($name:ident, $id:literal, $title:literal, $category:literal, $location:literal, $command:literal, $family:path, $args:expr) => {
+        pub struct $name;
+        impl Rule for $name {
+            fn id(&self) -> &'static str {
+                $id
+            }
+            fn title(&self) -> &'static str {
+                $title
+            }
+            fn category(&self) -> &'static str {
+                $category
+            }
+            fn location(&self, _ctx: &Ctx) -> String {
+                $location.into()
+            }
+            fn tier(&self) -> Tier {
+                Tier::Caution
+            }
+            fn needs_sudo(&self) -> bool {
+                true
+            }
+            fn detect(&self, ctx: &Ctx) -> Detect {
+                if ctx.system.family != $family {
+                    return not_applicable("distribution family not detected");
+                }
+                if !command_exists($command) {
+                    return not_applicable(concat!("", $command, " not found"));
+                }
+                Detect::Ready
+            }
+            fn scan(&self, _ctx: &Ctx, _svc: &ScanService) -> Result<RuleScan, ScanError> {
+                Ok(RuleScan {
+                    info: ScanInfo {
+                        note: Some(concat!("run ", $command).into()),
+                        ..ScanInfo::default()
+                    },
+                    skipped: BTreeMap::new(),
+                })
+            }
+        }
+    };
+}
+
+distro_cache_rule!(
+    AptCacheCleanRule,
+    "apt-cache-clean",
+    "APT package cache",
+    "apt cache",
+    "/var/cache/apt",
+    "apt",
+    crate::system::DistroFamily::Debian,
+    &["clean"]
+);
+distro_cache_rule!(
+    DnfCacheCleanRule,
+    "dnf-cache-clean",
+    "DNF package cache",
+    "dnf cache",
+    "/var/cache/dnf",
+    "dnf",
+    crate::system::DistroFamily::Fedora,
+    &["clean", "all"]
+);
+distro_cache_rule!(
+    ZypperCacheCleanRule,
+    "zypper-cache-clean",
+    "Zypper package cache",
+    "zypper cache",
+    "/var/cache/zypp",
+    "zypper",
+    crate::system::DistroFamily::Suse,
+    &["clean", "--all"]
+);
+
 fn not_applicable(reason: &str) -> Detect {
     Detect::NotApplicable {
         reason: reason.into(),

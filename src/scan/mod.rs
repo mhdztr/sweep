@@ -123,7 +123,7 @@ pub struct ScanOutput {
 }
 
 fn clean_action_for(ctx: &Ctx, id: &str, info: &ScanInfo) -> Option<crate::rules::CleanAction> {
-    use crate::rules::CleanAction;
+    use crate::rules::{CleanAction, CommandGate, CommandSpec};
 
     match id {
         "pacman-cache" => {
@@ -173,6 +173,40 @@ fn clean_action_for(ctx: &Ctx, id: &str, info: &ScanInfo) -> Option<crate::rules
                 .unwrap_or_default();
             Some(crate::rules::pkg::orphan_command(packages))
         }
+        "apt-cache-clean" => Some(CleanAction::Sudo(Box::new(CleanAction::Composite(vec![
+            CleanAction::Command(CommandSpec {
+                program: "apt".into(),
+                args: vec!["clean".into()],
+                sudo: true,
+                measure: vec![],
+                gate: CommandGate::None,
+            }),
+            CleanAction::Command(CommandSpec {
+                program: "apt".into(),
+                args: vec!["autoclean".into()],
+                sudo: true,
+                measure: vec![],
+                gate: CommandGate::None,
+            }),
+        ])))),
+        "dnf-cache-clean" => Some(CleanAction::Sudo(Box::new(CleanAction::Command(
+            CommandSpec {
+                program: "dnf".into(),
+                args: vec!["clean".into(), "all".into()],
+                sudo: true,
+                measure: vec![],
+                gate: CommandGate::None,
+            },
+        )))),
+        "zypper-cache-clean" => Some(CleanAction::Sudo(Box::new(CleanAction::Command(
+            CommandSpec {
+                program: "zypper".into(),
+                args: vec!["clean".into(), "--all".into()],
+                sudo: true,
+                measure: vec![],
+                gate: CommandGate::None,
+            },
+        )))),
         "flatpak-unused" => {
             let runtimes: Vec<String> = info
                 .note

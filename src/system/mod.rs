@@ -3,8 +3,14 @@
 
 use crate::scan::fsinfo;
 
+pub mod distro;
 pub mod proc;
+pub mod snapper;
 
+pub use distro::{DistroFamily, OsRelease, family_from, parse_os_release};
+
+/* legacy enum removed; DistroFamily is provided by distro.rs */
+/*
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DistroFamily {
     Arch,
@@ -25,6 +31,7 @@ impl DistroFamily {
         }
     }
 }
+*/
 
 #[derive(Debug, Clone)]
 pub struct SystemCtx {
@@ -48,10 +55,10 @@ impl SystemCtx {
     /// (never panic).
     pub fn detect() -> anyhow::Result<Self> {
         let os_release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
-        let id = os_release_key(&os_release, "ID").unwrap_or_else(|| "unknown".to_string());
-        let name = os_release_key(&os_release, "NAME").unwrap_or_else(|| "unknown".to_string());
-        let id_like = os_release_key(&os_release, "ID_LIKE").unwrap_or_default();
-        let family = classify(&id, &id_like);
+        let release = parse_os_release(&os_release);
+        let family = release.family();
+        let id = release.id;
+        let name = release.name;
         let pkgman = match family {
             DistroFamily::Arch => Some("pacman"),
             DistroFamily::Debian => Some("apt"),
@@ -91,7 +98,8 @@ impl SystemCtx {
     }
 }
 
-fn os_release_key(text: &str, key: &str) -> Option<String> {
+/* legacy parser removed */
+/* fn legacy_os_release_key(text: &str, key: &str) -> Option<String> {
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix(key)
             && let Some(value) = rest.strip_prefix('=')
@@ -107,7 +115,7 @@ fn os_release_key(text: &str, key: &str) -> Option<String> {
     None
 }
 
-fn classify(id: &str, id_like: &str) -> DistroFamily {
+fn legacy_classify(id: &str, id_like: &str) -> DistroFamily {
     // Match ID first, then ID_LIKE tokens.
     for token in id.split_whitespace().chain(id_like.split_whitespace()) {
         match token {
@@ -127,7 +135,7 @@ fn classify(id: &str, id_like: &str) -> DistroFamily {
         }
     }
     DistroFamily::Other
-}
+} */
 
 #[cfg(test)]
 mod tests {
@@ -148,20 +156,20 @@ mod tests {
 
     #[test]
     fn classify_maps_families() {
-        assert_eq!(classify("arch", ""), DistroFamily::Arch);
-        assert_eq!(classify("manjaro", ""), DistroFamily::Arch);
-        assert_eq!(classify("ubuntu", "debian"), DistroFamily::Debian);
-        assert_eq!(classify("pop", "debian ubuntu"), DistroFamily::Debian);
-        assert_eq!(classify("fedora", ""), DistroFamily::Fedora);
+        assert_eq!(family_from("arch", ""), DistroFamily::Arch);
+        assert_eq!(family_from("manjaro", ""), DistroFamily::Arch);
+        assert_eq!(family_from("ubuntu", "debian"), DistroFamily::Debian);
+        assert_eq!(family_from("pop", "debian ubuntu"), DistroFamily::Debian);
+        assert_eq!(family_from("fedora", ""), DistroFamily::Fedora);
         assert_eq!(
-            classify("rocky", "rhel centos fedora"),
+            family_from("rocky", "rhel centos fedora"),
             DistroFamily::Fedora
         );
         assert_eq!(
-            classify("opensuse-leap", "suse opensuse"),
+            family_from("opensuse-leap", "suse opensuse"),
             DistroFamily::Suse
         );
-        assert_eq!(classify("gentoo", ""), DistroFamily::Other);
+        assert_eq!(family_from("gentoo", ""), DistroFamily::Other);
     }
 
     #[test]
@@ -176,9 +184,9 @@ mod tests {
     #[test]
     fn os_release_parsing_handles_quotes() {
         let text = "NAME=\"Arch Linux\"\nID=arch\nID_LIKE=\"\"\nPRETTY_NAME=\"Arch Linux\"\n";
-        assert_eq!(os_release_key(text, "NAME").as_deref(), Some("Arch Linux"));
-        assert_eq!(os_release_key(text, "ID").as_deref(), Some("arch"));
-        assert_eq!(os_release_key(text, "ID_LIKE").as_deref(), Some(""));
-        assert_eq!(os_release_key(text, "NOPE"), None);
+        let release = parse_os_release(text);
+        assert_eq!(release.name.as_str(), "Arch Linux");
+        assert_eq!(release.id.as_str(), "arch");
+        assert_eq!(release.id_like.as_str(), "");
     }
 }

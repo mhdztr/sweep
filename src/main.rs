@@ -40,7 +40,7 @@ fn dispatch(mut root: Root) -> i32 {
         } => sweep::cli::clean::run(root, &only, &exclude, no_prompt),
         Commands::Top { .. } => not_yet("top", "M6: biggest-dirs report"),
         Commands::History { last, logs } => sweep::cli::history::run(root, last, logs),
-        Commands::Doctor => not_yet("doctor", "M5: environment diagnostics"),
+        Commands::Doctor => sweep::cli::doctor::run(root),
         Commands::Rules {
             command: RulesCommand::List { tier, json },
         } => sweep::cli::rules::run(root, tier, json),

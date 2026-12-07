@@ -35,6 +35,19 @@ impl Rule for SnapshotsReportRule {
         Detect::Ready
     }
     fn scan(&self, _ctx: &Ctx, _svc: &ScanService) -> Result<RuleScan, ScanError> {
+        if let Some(report) = crate::system::snapper::detect() {
+            return Ok(RuleScan {
+                info: ScanInfo {
+                    files: report.snapshots as u64,
+                    note: Some(format!(
+                        "{} configs, {} snapshots; report-only",
+                        report.configs, report.snapshots
+                    )),
+                    ..ScanInfo::default()
+                },
+                skipped: BTreeMap::new(),
+            });
+        }
         let output = command_output("snapper", &["list", "--all-configs", "--columns", "number"]);
         let (count, note) = match output {
             Ok(output) if output.status.success() => {

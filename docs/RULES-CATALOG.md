@@ -1,7 +1,7 @@
 # sweep: Rule Catalog (spec of record)
 
-**26 rules today.** M5 adds three family-scoped cache rules (27–29, documented
-below as planned) for Debian/Fedora/openSUSE, bringing the total to 29. This
+**29 rules today.** M5 ships three family-scoped cache rules (27–29) for
+Debian/Fedora/openSUSE. This
 document is the source of truth for behavior; `sweep rules list` must always
 match it (CI snapshot enforces). Code changes without a same-commit update here
 are bugs.
@@ -42,16 +42,19 @@ selection defaults only; confirmation gates remain mandatory.
 | 14 | `aur-builds`       | !    | –     | [ ]                             |
 | 15 | `orphans`          | !    | sudo  | [ ]                             |
 | 16 | `flatpak-unused`   | !    | –     | [ ]                             |
-| 17 | `docker`           | !    | sudo* | [ ]                             |
-| 18 | `podman`           | !    | –     | [ ]                             |
-| 19 | `dev-artifacts`    | !    | –     | [ ]                             |
-| 20 | `steam-shader`     | !    | –     | [ ]                             |
-| 21 | `snapshots-report` | ~    | –     | n/a (always listed)             |
-| 22 | `downloads`        | #    | –     | locked (needs `full`)           |
-| 23 | `cache-deep`       | #    | –     | locked                          |
-| 24 | `tmp-full`         | #    | –     | locked                          |
-| 25 | `pkgcache-zero`    | #    | sudo  | locked                          |
-| 26 | `purge-logs`       | #    | sudo  | locked                          |
+| 17 | `apt-cache-clean`  | !    | sudo  | [ ]                             |
+| 18 | `dnf-cache-clean`  | !    | sudo  | [ ]                             |
+| 19 | `zypper-cache-clean` | ! | sudo  | [ ]                             |
+| 20 | `docker`           | !    | sudo* | [ ]                             |
+| 21 | `podman`           | !    | –     | [ ]                             |
+| 22 | `dev-artifacts`    | !    | –     | [ ]                             |
+| 23 | `steam-shader`     | !    | –     | [ ]                             |
+| 24 | `snapshots-report` | ~    | –     | n/a (always listed)             |
+| 25 | `downloads`        | #    | –     | locked (needs `full`)           |
+| 26 | `cache-deep`       | #    | –     | locked                          |
+| 27 | `tmp-full`         | #    | –     | locked                          |
+| 28 | `pkgcache-zero`    | #    | sudo  | locked                          |
+| 29 | `purge-logs`       | #    | sudo  | locked                          |
 
 \* only when the docker socket requires root; normally group-based, unprivileged.
 
