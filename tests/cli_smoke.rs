@@ -110,12 +110,14 @@ fn clean_json_without_tty_is_refused() {
 
 #[test]
 fn stub_commands_exit_1_with_milestone_hint() {
-    for (args, milestone) in [(vec!["config", "path"], "M6")] {
-        sweep().args(&args).assert().failure().code(1).stderr(
-            predicates::str::contains("not implemented yet")
-                .and(predicates::str::contains(milestone)),
+    sweep()
+        .args(["config", "path"])
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(
+            predicates::str::contains("not implemented yet").and(predicates::str::contains("M6")),
         );
-    }
 }
 
 #[test]

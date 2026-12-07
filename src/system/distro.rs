@@ -60,7 +60,7 @@ fn classify(id: &str, id_like: &str) -> DistroFamily {
     for token in id_like
         .split_whitespace()
         .chain(id.split_whitespace())
-        .flat_map(|value| value.split(|c: char| c == ' '))
+        .flat_map(|value| value.split(' '))
     {
         match token {
             "arch" | "archlinux" | "manjaro" | "endeavouros" | "artix" | "cachyos" | "garuda" => {
@@ -81,6 +81,12 @@ fn classify(id: &str, id_like: &str) -> DistroFamily {
     DistroFamily::Other
 }
 
+impl OsRelease {
+    pub fn family(&self) -> DistroFamily {
+        family_from(&self.id, &self.id_like)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,11 +103,5 @@ mod tests {
             DistroFamily::Suse
         );
         assert_eq!(family_from("cachyos", "arch"), DistroFamily::Arch);
-    }
-}
-
-impl OsRelease {
-    pub fn family(&self) -> DistroFamily {
-        family_from(&self.id, &self.id_like)
     }
 }

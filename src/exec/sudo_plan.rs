@@ -39,6 +39,22 @@ pub struct SudoPlanBody {
     pub items: Vec<SudoItem>,
 }
 
+pub fn convert_action(action: &crate::rules::CleanAction) -> SudoAction {
+    match action {
+        crate::rules::CleanAction::DeletePaths(paths) => SudoAction::DeletePaths(paths.clone()),
+        crate::rules::CleanAction::TruncatePaths(paths) => SudoAction::TruncatePaths(paths.clone()),
+        crate::rules::CleanAction::Command(spec) => SudoAction::Command {
+            program: spec.program.clone(),
+            args: spec.args.clone(),
+            measure: spec.measure.clone(),
+        },
+        crate::rules::CleanAction::Composite(actions) => {
+            SudoAction::Composite(actions.iter().map(convert_action).collect())
+        }
+        crate::rules::CleanAction::Sudo(action) => convert_action(action),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SudoPlan {
     #[serde(flatten)]

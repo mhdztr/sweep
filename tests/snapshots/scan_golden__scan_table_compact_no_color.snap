@@ -3,7 +3,7 @@ source: tests/scan_golden.rs
 expression: "render(50, Theme { color: false, unicode: true })"
 ---
 sweep 0.1.0 · storage cleaner
-root: 1 TiB total · 512 GiB used · 20.1 KiB recla…
+root: 1 TiB total · 512 GiB used · 49 KiB reclaim…
 
   + safe  tmp & var-tmp
     3.2 KiB · 2 files
@@ -37,6 +37,12 @@ root: 1 TiB total · 512 GiB used · 20.1 KiB recla…
     — · — files
   ! caut.  flatpak
     — · — files
+  ! caut.  apt cache
+    — · — files
+  ! caut.  dnf cache
+    — · — files
+  ! caut.  zypper cache
+    — · — files
   ! caut.  docker
     — · — files
   ! caut.  podman
@@ -45,8 +51,18 @@ root: 1 TiB total · 512 GiB used · 20.1 KiB recla…
     0 B · 0 files
   ! caut.  steam
     — · — files
+  # dang.  downloads
+    — · — files
+  # dang.  cache (deep)
+    15.3 KiB · 5 files
+  # dang.  tmp (full)
+    13.6 KiB · 4 files
+  # dang.  pacman cache (zero)
+    0 B · 0 files
+  # dang.  logs (purge)
+    — · — files
   + safe  snapshots
     — · — files
   ! caut.  coredumps (default off)
     — · — files
-reclaimable: 20.1 KiB · regular preset selects: 20.1 KiB · scanned in 0.4s
+reclaimable: 49 KiB · regular preset selects: 20.1 KiB · scanned in 0.4s
