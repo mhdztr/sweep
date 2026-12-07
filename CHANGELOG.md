@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M4 destructive clean and history slice:**
+    - Added real destructive scans for Downloads, deep cache, full tmp roots,
+      zeroed pacman cache, and log purge partitioning.
+    - Added typed PURGE and Docker volume gates, with `--yes` destructive refusal
+      and the explicit `--i-know-what-im-doing` bypass/banner.
+    - Added `sweep history` human, JSON, `--last`, and `--logs` output.
+
 - **M3 caution-rule cleanup slice:**
     - Added action-bearing plan items for all caution-rule cleanup paths.
     - Added pure argv constructors for pacman, journald, orphans, Flatpak,

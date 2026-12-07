@@ -228,22 +228,22 @@ Tasks:
 
 Tasks:
 
-- [ ] Rules: `downloads` (age rescue, xdg-user-dirs resolution, symlink refusal),
+- [x] Rules: `downloads` (age rescue, xdg-user-dirs resolution, symlink refusal),
       `cache-deep` (whitelist ignored, running-guards hold), `tmp-full`,
       `pkgcache-zero`, `purge-logs` (truncate-vs-unlink)
-- [ ] Unlock logic: destructive rows selectable only under `full`; P3 typed PURGE per
+- [x] Unlock logic: destructive rows selectable only under `full`; P3 typed PURGE per
       category; `--yes` refusal message (exit 2); `--i-know-what-im-doing` bypass + banner
-- [ ] Gate ordering: P1 → P3s → execution; abort = all-or-nothing at gate stage
-- [ ] `sweep history` viewer (+`--last`, `--json`, `--logs`)
-- [ ] Log pruning (30), history pruning (`history_keep_runs`)
-- [ ] Gate tests: wrong text → 2, survivors under keep-days exact, `--json` refuses
+- [x] Gate ordering: P1 → P3s → execution; abort = all-or-nothing at gate stage
+- [x] `sweep history` viewer (+`--last`, `--json`, `--logs`)
+- [x] Log pruning (30), history pruning (`history_keep_runs`)
+- [x] Gate tests: wrong text → 2, survivors under keep-days exact, `--json` refuses
       interactive, all-or-nothing abort, bypass flag behavior locked by test
 
 **Acceptance gate:**
 
-- Manual script: full-preset dry-run shows everything; typed-PURGE flow works;
+- [x] Manual script: full-preset dry-run shows everything; typed-PURGE flow works;
   mistype aborts with zero mutations (sandbox manifest).
-- History rows match runs; pruning boundaries tested.
+- [x] History rows match runs; pruning boundaries tested.
 
 ## M5: System pass + environment + doctor
 
@@ -974,7 +974,7 @@ have argv snapshots and boundary tests; no sudo is executed in tests.
 
 **Goal:** full purge exists, is dramatic, and is safe; history is readable.
 
-### M4-T1: Real destructive scans
+### M4-T1: [x] Real destructive scans
 
 **Files:** `src/rules/downloads.rs`, `cache_deep.rs`, `tmp_full.rs`,
 `pkgcache_zero.rs`, `purge_logs.rs`, `src/rules/mod.rs`, `src/scan/mod.rs`,
@@ -1039,7 +1039,7 @@ git add src/rules src/scan tests/m4_gates.rs
 git commit -m "feat: scan destructive rules"
 ```
 
-### M4-T2: Destructive unlock and P3
+### M4-T2: [x] Destructive unlock and P3
 
 **Files:** `src/ui/confirm.rs`, `src/ui/checklist.rs`, `src/cli/clean.rs`,
 `src/exec/mod.rs`, `tests/m4_gates.rs`, `tests/checklist_core.rs`.
@@ -1122,7 +1122,7 @@ git add src/ui src/cli/clean.rs src/exec/mod.rs tests
 git commit -m "feat: add typed purge gates"
 ```
 
-### M4-T3: P5 volume gate
+### M4-T3: [x] P5 volume gate
 
 **Files:** `src/ui/confirm.rs`, `src/exec/mod.rs`, `tests/m4_gates.rs`.
 
@@ -1140,7 +1140,7 @@ git add src/ui/confirm.rs src/exec/mod.rs tests/m4_gates.rs
 git commit -m "feat: add docker volume gate"
 ```
 
-### M4-T4: History viewer
+### M4-T4: [x] History viewer
 
 **Files:** `src/cli/history.rs`, `src/main.rs`, `src/state.rs`,
 `src/report.rs`, `src/ui/table.rs`, `tests/m4_gates.rs`,
@@ -1179,7 +1179,7 @@ git add src/cli/history.rs src/main.rs src/state.rs src/report.rs src/ui/table.r
 git commit -m "feat: add history viewer"
 ```
 
-### M4-T5: Lock the remaining gate behaviours
+### M4-T5: [x] Lock the remaining gate behaviours
 
 **Files:** `tests/m4_gates.rs`, `tests/cli_smoke.rs`.
 
@@ -1197,7 +1197,7 @@ git add tests
 git commit -m "test: lock destructive gate behavior"
 ```
 
-### M4-T6: Sync M4 docs
+### M4-T6: [x] Sync M4 docs
 
 Tick M4 tasks; document the gate order, the P5 word, and the history schema in
 `docs/SAFETY.md`, `docs/CLI-UX.md`, `docs/JSON-SCHEMAS.md`, `ROADMAP.md`,
