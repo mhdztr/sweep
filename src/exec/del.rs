@@ -183,7 +183,10 @@ pub fn remove_items(
     };
 
     let now = SystemTime::now();
-    for path in &item.paths {
+    let Some(paths) = item.action.as_paths() else {
+        return Err(ExecError::Other("action is not path-based".to_string()));
+    };
+    for path in paths {
         if path.as_os_str().is_empty() {
             continue;
         }

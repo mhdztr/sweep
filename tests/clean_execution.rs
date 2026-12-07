@@ -9,7 +9,7 @@ use assert_cmd::Command;
 use predicates::prelude::*;
 use sweep::ctx::Ctx;
 use sweep::exec::{self, ExitCode, GateAck, Plan, PlanItem};
-use sweep::rules::Tier;
+use sweep::rules::{CleanAction, Tier};
 
 fn plan(paths: Vec<PathBuf>, dry_run: bool) -> Plan {
     Plan {
@@ -17,8 +17,10 @@ fn plan(paths: Vec<PathBuf>, dry_run: bool) -> Plan {
             id: "tmp",
             needs_sudo: false,
             tier: Tier::Safe,
+            action: CleanAction::DeletePaths(paths.clone()),
             paths,
             purge_ack: false,
+            volume_confirmed: false,
             guard_overridden: false,
         }],
         gate_ack: BTreeMap::new(),
@@ -143,8 +145,10 @@ fn one_rule_error_does_not_stop_later_rules() {
         id: "tmp",
         needs_sudo: false,
         tier: Tier::Safe,
+        action: CleanAction::DeletePaths(vec![old.clone()]),
         paths: vec![old.clone()],
         purge_ack: false,
+        volume_confirmed: false,
         guard_overridden: false,
     });
 
@@ -197,7 +201,7 @@ fn plan_validation_requires_caution_confirmation() {
 }
 
 #[test]
-fn plan_validation_refuses_unimplemented_external_cleanup_handlers() {
+fn plan_validation_accepts_external_caution_actions() {
     let mut plan = plan(Vec::new(), true);
     for id in ["flatpak-unused", "docker", "podman"] {
         plan.selected[0].id = id;
@@ -210,12 +214,8 @@ fn plan_validation_refuses_unimplemented_external_cleanup_handlers() {
                 at: std::time::SystemTime::now(),
             },
         );
-        assert_eq!(
-            plan.validate()
-                .expect_err("no external handler")
-                .to_string(),
-            format!("{id} cleanup is not available in this build")
-        );
+        plan.validate()
+            .expect("external caution action should validate");
     }
 }
 
@@ -234,8 +234,10 @@ fn execution_rechecks_tmp_age_and_cache_hot_window() {
         id: "tool-caches",
         needs_sudo: false,
         tier: Tier::Safe,
+        action: CleanAction::DeletePaths(vec![cache_file.clone()]),
         paths: vec![cache_file.clone()],
         purge_ack: false,
+        volume_confirmed: false,
         guard_overridden: false,
     });
     let ctx = Ctx::for_test(dir.path().to_path_buf());

@@ -1,4 +1,7 @@
-use super::{Detect, Rule, Tier, any_path_exists, command_exists, command_output, scan_targets};
+use super::{
+    CleanAction, CommandGate, CommandSpec, Detect, Rule, Tier, any_path_exists, command_exists,
+    command_output, scan_targets,
+};
 use crate::ctx::Ctx;
 use crate::scan::{RuleScan, ScanError, ScanInfo, ScanService};
 use std::collections::BTreeMap;
@@ -13,6 +16,73 @@ pub struct JournalSystemRule;
 pub struct AurBuildsRule;
 pub struct OrphansRule;
 pub struct FlatpakUnusedRule;
+
+pub fn pacman_cache_command(keep: u32, root: &Path) -> CommandSpec {
+    CommandSpec {
+        program: "paccache".into(),
+        args: vec![
+            OsString::from(format!("-rk{keep}")),
+            OsString::from("--cachedir"),
+            root.as_os_str().to_owned(),
+        ],
+        sudo: true,
+        measure: vec![root.to_owned()],
+        gate: CommandGate::None,
+    }
+}
+
+pub fn journal_system_command(max_size: &str, paths: &[PathBuf]) -> CommandSpec {
+    CommandSpec {
+        program: "journalctl".into(),
+        args: vec![OsString::from(format!("--vacuum-size={max_size}"))],
+        sudo: true,
+        measure: paths.to_vec(),
+        gate: CommandGate::None,
+    }
+}
+
+pub fn orphan_command(packages: Vec<String>) -> CleanAction {
+    let mut args = vec![OsString::from("-Rns"), OsString::from("--noconfirm")];
+    args.extend(packages.into_iter().map(OsString::from));
+    CleanAction::Sudo(Box::new(CleanAction::Command(CommandSpec {
+        program: "pacman".into(),
+        args,
+        sudo: true,
+        measure: vec![PathBuf::from("/var/cache/pacman/pkg")],
+        gate: CommandGate::None,
+    })))
+}
+
+pub fn flatpak_unused_action(runtimes: &[String]) -> CleanAction {
+    if runtimes.is_empty() {
+        return CleanAction::Composite(Vec::new());
+    }
+    CleanAction::Composite(vec![
+        CleanAction::Command(CommandSpec {
+            program: "flatpak".into(),
+            args: vec![
+                OsString::from("uninstall"),
+                OsString::from("--unused"),
+                OsString::from("-y"),
+            ],
+            sudo: false,
+            measure: vec![PathBuf::from(".local/share/flatpak")],
+            gate: CommandGate::None,
+        }),
+        CleanAction::Sudo(Box::new(CleanAction::Command(CommandSpec {
+            program: "flatpak".into(),
+            args: vec![
+                OsString::from("uninstall"),
+                OsString::from("--system"),
+                OsString::from("--unused"),
+                OsString::from("-y"),
+            ],
+            sudo: true,
+            measure: vec![PathBuf::from("/var/lib/flatpak")],
+            gate: CommandGate::None,
+        }))),
+    ])
+}
 
 impl Rule for PacmanCacheRule {
     fn id(&self) -> &'static str {
@@ -187,7 +257,7 @@ impl Rule for JournalSystemRule {
     }
 }
 
-fn journal_system_paths(ctx: &Ctx) -> Vec<PathBuf> {
+pub fn journal_system_paths(ctx: &Ctx) -> Vec<PathBuf> {
     vec![
         ctx.var_log_root.join("journal"),
         ctx.run_root.join("log/journal"),

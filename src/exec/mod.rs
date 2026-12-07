@@ -3,7 +3,7 @@
 //! continue-on-error, exit codes 0/2/3.
 
 use crate::ctx::Ctx;
-use crate::rules::Tier;
+use crate::rules::{CleanAction, Tier};
 use crate::state;
 use crate::ui::progress::RuleProgress;
 use crate::ui::summary;
@@ -50,8 +50,10 @@ pub struct PlanItem {
     pub id: &'static str,
     pub needs_sudo: bool,
     pub tier: Tier,
+    pub action: CleanAction,
     pub paths: Vec<PathBuf>,
     pub purge_ack: bool,
+    pub volume_confirmed: bool,
     pub guard_overridden: bool,
 }
 
@@ -98,10 +100,10 @@ impl Plan {
         if let Some(item) = self
             .selected
             .iter()
-            .find(|item| matches!(item.id, "flatpak-unused" | "docker" | "podman"))
+            .find(|item| item.action.contains_volume_gate() && !item.volume_confirmed)
         {
             return Err(ExecError::Other(format!(
-                "{} cleanup is not available in this build",
+                "{} cleanup requires the volume confirmation",
                 item.id
             )));
         }
@@ -236,6 +238,118 @@ fn parse_human_size(token: &str) -> Option<u64> {
     Some((number * 1024_f64.powi(power)).round() as u64)
 }
 
+fn run_command_action(_ctx: &Ctx, item: &PlanItem, action: &CleanAction) -> ItemReport {
+    match action {
+        CleanAction::Command(spec) if spec.sudo => ItemReport {
+            id: item.id,
+            freed: 0,
+            removed: 0,
+            staged: 0,
+            skipped: vec!["sudo execution is deferred to the system pass".to_string()],
+            errors: Vec::new(),
+        },
+        CleanAction::Command(spec) => {
+            let mut command = std::process::Command::new(&spec.program);
+            command.args(&spec.args).stdin(std::process::Stdio::null());
+            match command.output() {
+                Ok(output) if output.status.success() => ItemReport {
+                    id: item.id,
+                    freed: 0,
+                    removed: 1,
+                    staged: 0,
+                    skipped: Vec::new(),
+                    errors: Vec::new(),
+                },
+                Ok(output) => ItemReport {
+                    id: item.id,
+                    freed: 0,
+                    removed: 0,
+                    staged: 0,
+                    skipped: Vec::new(),
+                    errors: vec![format!(
+                        "{} failed: {}",
+                        spec.program,
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    )],
+                },
+                Err(error) => ItemReport {
+                    id: item.id,
+                    freed: 0,
+                    removed: 0,
+                    staged: 0,
+                    skipped: Vec::new(),
+                    errors: vec![format!("cannot run {}: {error}", spec.program)],
+                },
+            }
+        }
+        CleanAction::Composite(actions) => {
+            let mut report = ItemReport {
+                id: item.id,
+                freed: 0,
+                removed: 0,
+                staged: 0,
+                skipped: Vec::new(),
+                errors: Vec::new(),
+            };
+            for action in actions {
+                let part = run_command_action(_ctx, item, action);
+                report.removed = report.removed.saturating_add(part.removed);
+                report.freed = report.freed.saturating_add(part.freed);
+                report.staged = report.staged.saturating_add(part.staged);
+                report.skipped.extend(part.skipped);
+                report.errors.extend(part.errors);
+            }
+            report
+        }
+        CleanAction::Sudo(_) => ItemReport {
+            id: item.id,
+            freed: 0,
+            removed: 0,
+            staged: 0,
+            skipped: vec!["sudo execution is deferred to the system pass".to_string()],
+            errors: Vec::new(),
+        },
+        CleanAction::DeletePaths(_) | CleanAction::TruncatePaths(_) => ItemReport {
+            id: item.id,
+            freed: 0,
+            removed: 0,
+            staged: 0,
+            skipped: Vec::new(),
+            errors: vec!["path action must use the deletion runner".to_string()],
+        },
+    }
+}
+
+fn print_command_action(action: &CleanAction) {
+    match action {
+        CleanAction::Command(spec) => {
+            let mut parts = vec![spec.program.clone()];
+            parts.extend(
+                spec.args
+                    .iter()
+                    .map(|arg| arg.to_string_lossy().into_owned()),
+            );
+            eprintln!("  argv: {}", parts.join(" "));
+        }
+        CleanAction::Composite(actions) => {
+            for action in actions {
+                print_command_action(action);
+            }
+        }
+        CleanAction::Sudo(action) => print_command_action(action),
+        CleanAction::DeletePaths(paths) => {
+            for path in paths.iter().take(20) {
+                eprintln!("  sample: {}", path.display());
+            }
+        }
+        CleanAction::TruncatePaths(paths) => {
+            for path in paths.iter().take(20) {
+                eprintln!("  sample: {}", path.display());
+            }
+        }
+    }
+}
+
 fn item_report_to_log(items: &[ItemReport]) -> String {
     let mut s = String::new();
     for it in items {
@@ -337,23 +451,27 @@ pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
             continue;
         }
         if plan.dry_run {
-            eprintln!("dry-run: {} ({} paths)", item.id, item.paths.len());
-            for p in item.paths.iter().take(20) {
-                eprintln!("  sample: {}", p.display());
-            }
-            if !item.paths.is_empty() {
-                let mut argv_parts = if plan.trash {
-                    vec!["trash".to_string()]
-                } else {
-                    vec!["rm".to_string(), "-rf".to_string()]
-                };
-                for p in item.paths.iter().take(3) {
-                    argv_parts.push(p.display().to_string());
+            eprintln!("dry-run: {}", item.id);
+            print_command_action(&item.action);
+            if item.action.as_paths().is_some() {
+                eprintln!("  {} paths", item.paths.len());
+                for p in item.paths.iter().take(20) {
+                    eprintln!("  sample: {}", p.display());
                 }
-                if item.paths.len() > 3 {
-                    argv_parts.push(format!("... (+{} more)", item.paths.len() - 3));
+                if !item.paths.is_empty() {
+                    let mut argv_parts = if plan.trash {
+                        vec!["trash".to_string()]
+                    } else {
+                        vec!["rm".to_string(), "-rf".to_string()]
+                    };
+                    for p in item.paths.iter().take(3) {
+                        argv_parts.push(p.display().to_string());
+                    }
+                    if item.paths.len() > 3 {
+                        argv_parts.push(format!("... (+{} more)", item.paths.len() - 3));
+                    }
+                    eprintln!("  argv: {}", argv_parts.join(" "));
                 }
-                eprintln!("  argv: {}", argv_parts.join(" "));
             }
             items.push(ItemReport {
                 id: item.id,
@@ -366,7 +484,12 @@ pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
             progress.finish_rule();
             continue;
         }
-        match del::remove_items(ctx, item, plan.trash, plan.keep_days) {
+        let execution = if item.action.as_paths().is_some() {
+            del::remove_items(ctx, item, plan.trash, plan.keep_days)
+        } else {
+            Ok(run_command_action(ctx, item, &item.action))
+        };
+        match execution {
             Ok(r) => {
                 if !r.errors.is_empty() {
                     has_error = true;

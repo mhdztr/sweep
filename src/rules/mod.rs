@@ -4,7 +4,8 @@ use crate::ctx::Ctx;
 use crate::scan::walker::{self, EntryInfo, EntryKind, Prune, SkipKind, WalkOptions};
 use crate::scan::{RuleScan, ScanError, ScanInfo, ScanService};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -40,6 +41,57 @@ impl Tier {
             Tier::Safe => "safe",
             Tier::Caution => "caut.",
             Tier::Destructive => "dang.",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandSpec {
+    pub program: String,
+    pub args: Vec<OsString>,
+    pub sudo: bool,
+    pub measure: Vec<PathBuf>,
+    pub gate: CommandGate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandGate {
+    None,
+    Volume,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CleanAction {
+    DeletePaths(Vec<PathBuf>),
+    TruncatePaths(Vec<PathBuf>),
+    Command(CommandSpec),
+    Composite(Vec<CleanAction>),
+    Sudo(Box<CleanAction>),
+}
+
+impl CleanAction {
+    pub fn requires_sudo(&self) -> bool {
+        match self {
+            Self::DeletePaths(_) | Self::TruncatePaths(_) => false,
+            Self::Command(spec) => spec.sudo,
+            Self::Composite(actions) => actions.iter().any(Self::requires_sudo),
+            Self::Sudo(_) => true,
+        }
+    }
+
+    pub fn contains_volume_gate(&self) -> bool {
+        match self {
+            Self::Command(spec) => spec.gate == CommandGate::Volume,
+            Self::Composite(actions) => actions.iter().any(Self::contains_volume_gate),
+            Self::Sudo(action) => action.contains_volume_gate(),
+            _ => false,
+        }
+    }
+
+    pub fn as_paths(&self) -> Option<&[PathBuf]> {
+        match self {
+            Self::DeletePaths(paths) | Self::TruncatePaths(paths) => Some(paths),
+            _ => None,
         }
     }
 }
@@ -412,6 +464,22 @@ mod tests {
         let home = Path::new("/home/u");
         assert_eq!(display_path(home, Path::new("/home/u/.cache")), "~/.cache");
         assert_eq!(display_path(home, Path::new("/tmp")), "/tmp");
+    }
+
+    #[test]
+    fn sudo_action_is_detected_recursively() {
+        let action = CleanAction::Composite(vec![
+            CleanAction::DeletePaths(vec!["/tmp/x".into()]),
+            CleanAction::Sudo(Box::new(CleanAction::Command(CommandSpec {
+                program: "paccache".into(),
+                args: vec!["-rk2".into()],
+                sudo: false,
+                measure: vec![],
+                gate: CommandGate::None,
+            }))),
+        ]);
+        assert!(action.requires_sudo());
+        assert!(!CleanAction::DeletePaths(vec![]).contains_volume_gate());
     }
 
     #[test]
