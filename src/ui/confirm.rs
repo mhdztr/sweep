@@ -413,6 +413,24 @@ pub fn confirm_p5(item: &ConfirmItem, theme: &Theme) -> io::Result<ConfirmOutcom
     }
 }
 
+pub fn render_p4(items: &[ConfirmItem], theme: &Theme) -> String {
+    let mut out =
+        String::from("  A single sudo elevation will run after the user-level cleanup.\n");
+    for item in items {
+        out.push_str("  ");
+        out.push_str(&sanitize_text(item.id, theme.unicode));
+        out.push_str(" · ");
+        out.push_str(&format_bytes(item.bytes));
+        out.push('\n');
+    }
+    out.push_str("  Proceed with elevation? [y/N] (cancel is default)\n");
+    out
+}
+
+pub fn confirm_p4(items: &[ConfirmItem], theme: &Theme) -> io::Result<ConfirmOutcome> {
+    run_yes_no(&render_p4(items, theme))
+}
+
 pub fn confirm_p6(items: &[GuardConfirmItem], theme: &Theme) -> io::Result<ConfirmOutcome> {
     run_yes_no(&render_p6(items, theme))
 }

@@ -2,6 +2,7 @@
 
 pub mod clean;
 pub mod history;
+pub mod internal;
 pub mod rules;
 pub mod scan;
 

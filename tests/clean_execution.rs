@@ -165,14 +165,14 @@ fn one_rule_error_does_not_stop_later_rules() {
 }
 
 #[test]
-fn plan_validation_rejects_destructive_and_sudo_items() {
+fn plan_validation_rejects_destructive_and_accepts_sudo_dry_run() {
     let mut destructive = plan(Vec::new(), true);
     destructive.selected[0].tier = Tier::Destructive;
     assert!(exec::execute(&Ctx::for_test(PathBuf::from("/tmp")), &destructive).is_err());
 
     let mut sudo = plan(Vec::new(), true);
     sudo.selected[0].needs_sudo = true;
-    assert!(exec::execute(&Ctx::for_test(PathBuf::from("/tmp")), &sudo).is_err());
+    assert!(exec::execute(&Ctx::for_test(PathBuf::from("/tmp")), &sudo).is_ok());
 }
 
 #[test]

@@ -30,14 +30,7 @@ fn dispatch(mut root: Root) -> i32 {
             0
         }
 
-        Commands::InternalSystemPass { path } => {
-            // Lands in M5 (batched sudo pass). Never trust a plan silently.
-            eprintln!(
-                "error: internal-system-pass is not available yet (M5): {}",
-                path.display()
-            );
-            1
-        }
+        Commands::InternalSystemPass { path } => sweep::cli::internal::run(&path),
 
         Commands::Scan => sweep::cli::scan::run(root),
         Commands::Clean {

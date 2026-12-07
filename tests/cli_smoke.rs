@@ -145,8 +145,9 @@ fn hidden_internal_pass_flag_is_hidden_but_parses() {
         .args(["internal-system-pass", "/tmp/nonexistent-plan.json"])
         .assert()
         .failure()
-        .code(1)
-        .stderr(predicates::str::contains("M5"));
+        .code(3)
+        .stdout(predicates::str::contains("\"ok\":false"))
+        .stderr(predicates::str::contains("system pass refused"));
 }
 
 #[test]

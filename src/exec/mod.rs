@@ -114,11 +114,6 @@ impl Plan {
                 item.id
             )));
         }
-        if self.selected.iter().any(|item| item.needs_sudo) {
-            return Err(ExecError::Other(
-                "sudo system pass is not available in this build".to_string(),
-            ));
-        }
         if self.trash
             && self
                 .selected
@@ -133,7 +128,7 @@ impl Plan {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct ItemReport {
     pub id: &'static str,
     pub freed: u64,
@@ -423,6 +418,11 @@ pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
     let mut freed_total: u64 = 0;
     let mut has_error = false;
     let mut aborted = false;
+    let mut sudo_pass = SudoPassReport {
+        declined: false,
+        failed: false,
+        items: Vec::new(),
+    };
 
     for (index, item) in plan.selected.iter().enumerate() {
         if !plan.dry_run && crate::ui::tty::interrupted() {
@@ -526,6 +526,17 @@ pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
     }
     progress.finish();
 
+    if !plan.dry_run && !aborted && plan.selected.iter().any(|item| item.needs_sudo) {
+        sudo_pass = sudo::run_system_pass(ctx, plan);
+        for report in &sudo_pass.items {
+            if !report.errors.is_empty() {
+                has_error = true;
+            }
+            freed_total = freed_total.saturating_add(report.freed);
+        }
+        items.extend(sudo_pass.items.clone());
+    }
+
     aborted |= !plan.dry_run && crate::ui::tty::interrupted();
     if aborted {
         eprintln!("execution interrupted; remaining rules skipped");
@@ -585,11 +596,7 @@ pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
         trash: plan.trash,
         aborted,
         exit_hint,
-        sudo_pass: SudoPassReport {
-            declined: false,
-            failed: false,
-            items: vec![],
-        },
+        sudo_pass,
     };
     summary::print_summary(&report);
     Ok(report)
