@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use sweep::ctx::Ctx;
 use sweep::rules::{Detect, Rule};
-use sweep::scan::{RuleScan, ScanService};
+use sweep::scan::ScanService;
 
 fn scan_service(capture_candidates: bool) -> ScanService {
     ScanService {
@@ -91,12 +91,11 @@ fn cache_deep_uses_top_level_children_not_whitelist() {
 fn tmp_full_scans_both_sandbox_roots() {
     let temp = tempfile::tempdir().expect("home");
     let ctx = Ctx::for_test(temp.path().to_path_buf());
-    let result: RuleScan;
     for root in &ctx.tmp_roots {
         std::fs::create_dir_all(root).expect("tmp root");
         std::fs::write(root.join("leftover.txt"), b"leftover").expect("tmp file");
     }
-    result = sweep::rules::tmp_full::TmpFullRule
+    let result = sweep::rules::tmp_full::TmpFullRule
         .scan(&ctx, &scan_service(true))
         .expect("tmp full scan");
     assert_eq!(result.info.files, 2);
@@ -285,7 +284,7 @@ fn destructive_actions_are_available_in_rule_results() {
     ctx.var_cache_root = temp.path().join("var-cache");
     std::fs::create_dir_all(&ctx.tmp_roots[0]).expect("tmp");
     std::fs::create_dir_all(&ctx.var_log_root).expect("var log");
-    std::fs::create_dir_all(&ctx.var_cache_root.join("pacman/pkg")).expect("pkg cache");
+    std::fs::create_dir_all(ctx.var_cache_root.join("pacman/pkg")).expect("pkg cache");
     let out = sweep::scan::run_with_candidates(&ctx, Arc::new(AtomicBool::new(false)), None, true);
     for id in [
         "downloads",

@@ -110,11 +110,7 @@ fn clean_json_without_tty_is_refused() {
 
 #[test]
 fn stub_commands_exit_1_with_milestone_hint() {
-    for (args, milestone) in [
-        (vec!["doctor"], "M5"),
-        (vec!["history"], "M4"),
-        (vec!["config", "path"], "M6"),
-    ] {
+    for (args, milestone) in [(vec!["doctor"], "M5"), (vec!["config", "path"], "M6")] {
         sweep().args(&args).assert().failure().code(1).stderr(
             predicates::str::contains("not implemented yet")
                 .and(predicates::str::contains(milestone)),
@@ -177,6 +173,11 @@ fn destructive_bypass_flag_parses_and_is_hidden() {
         .env("SWEEP_TEST_GUARD", "1")
         .assert()
         .success();
+}
+
+#[test]
+fn history_command_is_implemented() {
+    sweep().args(["history"]).assert().success();
 }
 
 #[test]
