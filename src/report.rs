@@ -4,6 +4,7 @@
 use crate::SCHEMA_VERSION;
 use crate::ctx::Ctx;
 use crate::scan::ScanOutput;
+use crate::state::HistoryRecord;
 
 #[derive(serde::Serialize)]
 pub struct ScanReport {
@@ -55,9 +56,26 @@ pub struct TotalsJson {
 }
 
 #[derive(serde::Serialize)]
+pub struct HistoryReport {
+    pub version: u32,
+    pub kind: &'static str,
+    pub runs: Vec<HistoryRecord>,
+}
+
+#[derive(serde::Serialize)]
 pub struct ConfigJson {
     pub preset: &'static str,
     pub keep_days: u32,
+}
+
+impl HistoryReport {
+    pub fn new(runs: Vec<HistoryRecord>) -> Self {
+        Self {
+            version: crate::SCHEMA_VERSION,
+            kind: "history",
+            runs,
+        }
+    }
 }
 
 impl ScanReport {

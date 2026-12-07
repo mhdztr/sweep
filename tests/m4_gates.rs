@@ -190,6 +190,66 @@ fn destructive_plan_requires_purge_ack() {
 }
 
 #[test]
+fn history_reader_is_newest_first_and_skips_malformed_lines() {
+    let temp = tempfile::tempdir().expect("state");
+    let state_dir = temp.path();
+    for (ts, preset) in [
+        ("2026-12-07T10:00:00Z", "regular"),
+        ("2026-12-07T12:00:00Z", "full"),
+    ] {
+        let record = sweep::state::HistoryRecord {
+            v: 1,
+            ts: ts.into(),
+            preset: preset.into(),
+            mode: "interactive".into(),
+            items: Vec::new(),
+            freed_total: 1024,
+            duration_ms: 10,
+            dry_run: false,
+            trash: false,
+        };
+        sweep::state::append_history(state_dir, &record).expect("append history");
+    }
+    std::fs::write(
+        state_dir.join("history.jsonl"),
+        format!(
+            "{}\nnot-json\n",
+            std::fs::read_to_string(state_dir.join("history.jsonl")).expect("history")
+        ),
+    )
+    .expect("append malformed");
+
+    let (records, malformed) = sweep::state::read_history(state_dir).expect("read history");
+    assert_eq!(malformed, 1);
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0].ts, "2026-12-07T12:00:00Z");
+    assert_eq!(records[1].ts, "2026-12-07T10:00:00Z");
+}
+
+#[test]
+fn history_report_schema_is_history_kind() {
+    let report = sweep::report::HistoryReport::new(Vec::new());
+    let json = serde_json::to_value(report).expect("history json");
+    assert_eq!(json["version"], 1);
+    assert_eq!(json["kind"], "history");
+    assert_eq!(json["runs"].as_array().expect("runs").len(), 0);
+}
+
+#[test]
+fn history_logs_render_audit_files() {
+    let temp = tempfile::tempdir().expect("state");
+    let logs = state_logs_dir(temp.path());
+    std::fs::create_dir_all(&logs).expect("logs dir");
+    std::fs::write(logs.join("20261207T120000.log"), b"audit").expect("audit log");
+    let text = sweep::cli::history::render_logs(temp.path());
+    assert!(text.contains("20261207T120000.log"));
+}
+
+fn state_logs_dir(state_dir: &std::path::Path) -> std::path::PathBuf {
+    sweep::state::logs_dir_path(state_dir)
+}
+
+#[test]
 fn destructive_actions_are_available_in_rule_results() {
     let temp = tempfile::tempdir().expect("home");
     let mut ctx = Ctx::for_test(temp.path().to_path_buf());

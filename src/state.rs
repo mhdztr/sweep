@@ -167,12 +167,12 @@ pub struct HistoryRecord {
     pub trash: bool,
 }
 
-fn logs_dir_path(state_dir: &Path) -> PathBuf {
-    state_dir.join("logs")
+pub fn history_file_path(state_dir: &Path) -> PathBuf {
+    state_dir.join("history.jsonl")
 }
 
-fn history_file_path(state_dir: &Path) -> PathBuf {
-    state_dir.join("history.jsonl")
+pub fn logs_dir_path(state_dir: &Path) -> PathBuf {
+    state_dir.join("logs")
 }
 
 /// Write an action/audit log for a run.
@@ -195,6 +195,25 @@ pub fn write_action_log(state_dir: &Path, run_id: &str, content: &str) -> std::i
 }
 
 /// Append a history record to history.jsonl.
+pub fn read_history(state_dir: &Path) -> std::io::Result<(Vec<HistoryRecord>, usize)> {
+    let path = history_file_path(state_dir);
+    let content = match fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((Vec::new(), 0)),
+        Err(error) => return Err(error),
+    };
+    let mut malformed = 0;
+    let mut records = Vec::new();
+    for line in content.lines().filter(|line| !line.trim().is_empty()) {
+        match serde_json::from_str::<HistoryRecord>(line) {
+            Ok(record) => records.push(record),
+            Err(_) => malformed += 1,
+        }
+    }
+    records.sort_by(|left, right| right.ts.cmp(&left.ts));
+    Ok((records, malformed))
+}
+
 pub fn append_history(state_dir: &Path, record: &HistoryRecord) -> std::io::Result<()> {
     fs::create_dir_all(state_dir)?;
     #[cfg(unix)]
