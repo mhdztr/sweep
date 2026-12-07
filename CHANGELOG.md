@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M5 system pass and environment slice:**
+    - Added a 0600, digest-checked sudo plan protocol, hidden privileged child,
+      P4 elevation prompt, pkexec fallback, and batched result merging.
+    - Added final `/proc` open-fd and symlink TOCTOU execution checks.
+    - Added Debian/Fedora/openSUSE family rules, Snapper reporting, and
+      `sweep doctor` diagnostics.
+
 - **M4 destructive clean and history slice:**
     - Added real destructive scans for Downloads, deep cache, full tmp roots,
       zeroed pacman cache, and log purge partitioning.

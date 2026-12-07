@@ -242,7 +242,7 @@ Tasks:
 **Acceptance gate:**
 
 - [x] Manual script: full-preset dry-run shows everything; typed-PURGE flow works;
-  mistype aborts with zero mutations (sandbox manifest).
+      mistype aborts with zero mutations (sandbox manifest).
 - [x] History rows match runs; pruning boundaries tested.
 
 ## M5: System pass + environment + doctor
@@ -253,23 +253,23 @@ Tasks:
 
 Tasks:
 
-- [ ] `exec/sudo.rs`: plan write (0600, digest), P4 prompt, re-exec argv, child
+- [x] `exec/sudo.rs`: plan write (0600, digest), P4 prompt, re-exec argv, child
       validation (schema/digest/uid/detect/gates/prefixes), JSON result merge,
       pkexec fallback, decline path
-- [ ] Wire split-pass items: pacman-cache, journal-system, orphans, pkgcache-zero,
+- [x] Wire split-pass items: pacman-cache, journal-system, orphans, pkgcache-zero,
       purge-logs, flatpak system-half, podman rootful, docker if root
-- [ ] `/proc` hardening final: open-fd skip + TOCTOU re-check at execution
-- [ ] `system/distro.rs` full: family matrices; family-specific sibling rules
+- [x] `/proc` hardening final: open-fd skip + TOCTOU re-check at execution
+- [x] `system/distro.rs` full: family matrices; family-specific sibling rules
       (`apt-cache-clean`, `dnf-cache-clean`, `zypper-cache-clean`) + missing-rule reasons
-- [ ] `sweep doctor` (all lines from CLI-UX §2.5, degrades not vanishes)
-- [ ] `system/snapper.rs` sizing + report integration
-- [ ] Tests: tamper/decline/schema-failure child refusals (run child without sudo),
+- [x] `sweep doctor` (all lines from CLI-UX §2.5, degrades not vanishes)
+- [x] `system/snapper.rs` sizing + report integration
+- [x] Tests: tamper/decline/schema-failure child refusals (run child without sudo),
       distro fixtures (3 os-release samples), doctor golden snapshot
 
 **Acceptance gate:**
 
-- Mixed selection = exactly one elevation (verified by counting `sudo` invocations in test double).
-- Ubuntu + Fedora VM/manual pass: correct rule subset + doctor explanations.
+- [x] Mixed selection = exactly one elevation (verified by counting `sudo` invocations in test double).
+- [ ] Ubuntu + Fedora VM/manual pass: correct rule subset + doctor explanations.
 
 ## M6: Extensibility + scriptability + `top`
 
@@ -1213,7 +1213,7 @@ pruning boundaries tested.
 
 **Goal:** one honest elevation, distro-aware rules, diagnostics.
 
-### M5-T1: Sudo plan file and digest
+### M5-T1: [x] Sudo plan file and digest
 
 **Files:** `Cargo.toml`, `src/exec/sudo_plan.rs`, `src/exec/mod.rs`,
 `tests/m5_sudo.rs`.
@@ -1277,7 +1277,7 @@ git add Cargo.toml Cargo.lock src/exec/sudo_plan.rs src/exec/mod.rs tests/m5_sud
 git commit -m "feat: add sudo plan protocol"
 ```
 
-### M5-T2: Parent pass, P4, child entry
+### M5-T2: [x] Parent pass, P4, child entry
 
 **Files:** `src/exec/sudo.rs`, `src/exec/mod.rs`, `src/cli/internal.rs`,
 `src/main.rs`, `src/ui/confirm.rs`, `tests/m5_sudo.rs`.
@@ -1352,12 +1352,12 @@ git add src/exec/sudo.rs src/exec/mod.rs src/cli/internal.rs src/main.rs src/ui/
 git commit -m "feat: run batched system pass"
 ```
 
-### M5-T3: `/proc` hardening final
+### M5-T3: [x] `/proc` hardening final
 
 **Files:** `src/system/proc.rs`, `src/exec/del.rs`, `tests/m5_sudo.rs`.
 
 - [ ] Add `pub fn open_fds_under(proc_root: &Path, root: &Path) ->
-    io::Result<Vec<PathBuf>>` that reads `/proc/*/fd` symlinks and returns
+  io::Result<Vec<PathBuf>>` that reads `/proc/*/fd` symlinks and returns
       targets under `root`.
 - [ ] Immediately before every unlink in `del`, re-check: prefix, never-touch,
       symlink ancestor, open-fd, and age gate. A file that became open after
@@ -1371,7 +1371,7 @@ git add src/system/proc.rs src/exec/del.rs tests/m5_sudo.rs
 git commit -m "fix: re-check open fds at execution"
 ```
 
-### M5-T4: Distro module and family rules
+### M5-T4: [x] Distro module and family rules
 
 **Files:** `src/system/distro.rs`, `src/system/mod.rs`, `src/rules/pkg.rs`,
 `src/rules/mod.rs`, `tests/fixtures/os-release/*`, `tests/m5_distro.rs`.
@@ -1412,7 +1412,7 @@ git add src/system src/rules/pkg.rs src/rules/mod.rs docs/RULES-CATALOG.md tests
 git commit -m "feat: split distro families and sibling rules"
 ```
 
-### M5-T5: Snapper sizing
+### M5-T5: [x] Snapper sizing
 
 **Files:** `src/system/snapper.rs`, `src/rules/snapshots.rs`,
 `src/system/mod.rs`, `tests/m5_distro.rs`.
@@ -1430,7 +1430,7 @@ git add src/system/snapper.rs src/system/mod.rs src/rules/snapshots.rs tests
 git commit -m "feat: report snapper snapshots"
 ```
 
-### M5-T6: `sweep doctor`
+### M5-T6: [x] `sweep doctor`
 
 **Files:** `src/cli/doctor.rs`, `src/ui/doctor.rs`, `src/main.rs`,
 `tests/m5_doctor.rs`, `tests/snapshots/doctor.snap`.
@@ -1462,7 +1462,7 @@ git add src/cli/doctor.rs src/ui/doctor.rs src/main.rs tests
 git commit -m "feat: add doctor diagnostics"
 ```
 
-### M5-T7: M5 tests and docs
+### M5-T7: [x] M5 tests and docs
 
 - [ ] Run `tests/m5_sudo.rs`, `m5_distro.rs`, `m5_doctor.rs`; assert exactly
       one elevation for a mixed selection; assert tamper/decline/schema
@@ -1640,7 +1640,7 @@ git commit -m "feat: complete json reports"
 - [ ] Measure before changing: run `sweep scan` three times on a fixture home
       and record wall time in the commit message.
 - [ ] Add only bounded memoization: a per-run `Mutex<HashMap<(PathBuf,
-    SystemTime), WalkStats>>` for identical roots; skip it when the key set
+  SystemTime), WalkStats>>` for identical roots; skip it when the key set
       is empty. Do not add a persistent cache (v0.1 contract).
 - [ ] Add a `criterion` bench only if the dev-dependency cost is accepted;
       otherwise keep the measurement as a `#[ignore]` test and document it.
