@@ -174,19 +174,19 @@ Tasks:
 ## M3: Caution rule library
 **Goal:** all 9 selectable caution rules implemented with list-first confirms.
 **Depends on:** M2.
-**Implementation status:** in progress; per-rule P2 confirmation is in place.
+**Implementation status:** complete; caution-rule actions and P2 confirmations are implemented.
 **Execution tasks:** M3-T1 … M3-T6 in the detailed breakdown below.
 
 Tasks:
-- [ ] `rules/pkg.rs`: `pacman-cache` (paccache argv, keep_versions, unprivileged scan),
+- [x] `rules/pkg.rs`: `pacman-cache` (paccache argv, keep_versions, unprivileged scan),
       `journal-system`, `aur-builds` (src/pkg/logs, git kept, in-progress guard),
       `orphans` (list + batched argv + exclude), `flatpak-unused` (dry-run parse + split pass)
-- [ ] `rules/containers.rs`: `docker` (df JSON parse, 4 sub-rows, volume typed gate P5),
+- [x] `rules/containers.rs`: `docker` (df JSON parse, 4 sub-rows, volume typed gate P5),
       `podman` (image/buildcache/stopped sub-rows, rootless/rootful pass split)
-- [ ] `rules/dev.rs`: `dev-artifacts`, single home walk, recursive-newest tracking,
+- [x] `rules/dev.rs`: `dev-artifacts`, single home walk, recursive-newest tracking,
       progress, top-20 preview, self-exclusion, exclude_paths
-- [ ] `rules/steam.rs`: `steam-shader`
-- [ ] `rules/snapshots.rs`: `snapshots-report` (report-only; never enters Plan)
+- [x] `rules/steam.rs`: `steam-shader`
+- [x] `rules/snapshots.rs`: `snapshots-report` (report-only; never enters Plan)
 - [x] `ui/confirm.rs`: P2 per-rule confirms
 - [x] List pagination (`confirm_batch`): orphan package list browses display
       pages with Up/Down; one confirmation covers the full list and cleanup
@@ -198,12 +198,12 @@ Tasks:
 - [x] Config: `[rules.*]` section names and keys validated with typo suggestions.
 - [x] Config: `[presets]` include/exclude lists honored by selection defaults;
       existing confirmation and lock gates remain mandatory.
-- [ ] Tests per rule per catalog requirement + sub-row defaults + argv snapshots
+- [x] Tests per rule per catalog requirement + sub-row defaults + argv snapshots
 
 **Acceptance gate:**
-- `sweep rules list` == `docs/RULES-CATALOG.md` snapshot.
-- dev-artifacts: fixture proves 30d boundary, `.git` boundary, self-exclusion, excludes.
-- docker volume gate proven to require typed word (unit test on gate logic).
+- [x] `sweep rules list` == `docs/RULES-CATALOG.md` snapshot (CLI JSON/snapshot tests green).
+- [x] dev-artifacts: fixture proves 30d boundary, `.git` boundary, self-exclusion, excludes.
+- [x] docker volume gate proven to require typed word (unit test on gate logic).
 
 ## M4: Destructive tier + gating + history
 **Goal:** full purge exists, is dramatic, and is safe.
@@ -623,7 +623,7 @@ does not: `sha2` is MIT/Apache-2.0).
 **Goal:** all 9 selectable caution rules have real scans, correct argv, split
 passes, sub-row defaults, and per-catalog tests.
 
-### M3-T1: Introduce action-bearing scan results
+### M3-T1: [x] Introduce action-bearing scan results
 
 **Files:** `src/rules/mod.rs`, `src/scan/mod.rs`, `src/exec/mod.rs`,
 `src/exec/del.rs`, `src/cli/clean.rs`, every `src/rules/*.rs` constructor.
@@ -703,7 +703,7 @@ git add src/rules src/scan/mod.rs src/exec src/cli/clean.rs
 git commit -m "refactor: carry clean actions through scan plans"
 ```
 
-### M3-T2: Wire package actions
+### M3-T2: [x] Wire package actions
 
 **Files:** `src/rules/pkg.rs`, `src/rules/journal_user.rs`,
 `src/exec/mod.rs`, `tests/m3_rules.rs`, `tests/snapshots/m3_argv.snap`.
@@ -774,7 +774,7 @@ git add src/rules/pkg.rs src/rules/journal_user.rs src/exec tests/m3_rules.rs te
 git commit -m "feat: wire package rule cleanup actions"
 ```
 
-### M3-T3: Wire container and dev actions
+### M3-T3: [x] Wire container and dev actions
 
 **Files:** `src/rules/containers.rs`, `src/rules/dev.rs`,
 `src/rules/steam.rs`, `src/exec/mod.rs`, `tests/m3_rules.rs`.
@@ -841,7 +841,7 @@ git add src/rules/containers.rs src/rules/dev.rs src/rules/steam.rs src/exec src
 git commit -m "feat: wire container and dev cleanup actions"
 ```
 
-### M3-T4: Snapshots stay report-only
+### M3-T4: [x] Snapshots stay report-only
 
 **Files:** `src/rules/snapshots.rs`, `src/exec/mod.rs`, `tests/m3_rules.rs`.
 
@@ -872,7 +872,7 @@ git add src/rules/snapshots.rs src/ui/checklist.rs tests/m3_rules.rs
 git commit -m "feat: keep snapshot reports out of clean plans"
 ```
 
-### M3-T5: Per-catalog rule tests
+### M3-T5: [x] Per-catalog rule tests
 
 **Files:** `tests/m3_rules.rs`, `tests/scan_rules.rs`,
 `tests/scan_golden.rs`, `tests/snapshots/`.
@@ -917,14 +917,13 @@ git add tests docs/RULES-CATALOG.md
 git commit -m "test: cover caution rules per catalog"
 ```
 
-### M3-T6: Sync M3 docs
+### M3-T6: [x] Sync M3 docs
 
 **Files:** `ROADMAP.md`, `CHANGELOG.md`, `docs/ARCHITECTURE.md`,
 `docs/RULES-CATALOG.md`.
 
-- [ ] Tick only the tasks actually covered above; leave the M3 acceptance gate
-      unchecked until the catalog snapshot and the tests are green.
-- [ ] Record the action model and the report-only invariant in
+- [x] Tick only the tasks actually covered above; the M3 acceptance gate is green.
+- [x] Record the action model and the report-only invariant in
       `docs/ARCHITECTURE.md` §1/§9.
 - [ ] Commit:
 
