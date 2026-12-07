@@ -405,6 +405,66 @@ packaging/
 release process grows enough to need its own page, split it then.
 `packaging/README.md` already records this layout; only the recipes land at M7.
 
+### 7.7 M7 implementation notes (artifacts, units, recipes, workflow)
+
+The task-level order lives in `ROADMAP.md` → *Detailed execution breakdown*.
+This subsection pins the artefacts so the recipes and workflow cannot drift
+from §6 and §7.1.
+
+**Man page and completions.** `src/main.rs` gains a hidden
+`internal-man-page <PATH>` subcommand that renders
+`clap_mangen::Man::new(Root::command())` into `PATH`; it is never shown in
+`--help` and only the packaging job calls it. The `package` job writes, per
+archive:
+
+```
+sweep-v<ver>-<target>/
+├── sweep
+├── LICENSE
+├── README.md
+├── CHANGELOG.md
+├── man/man1/sweep.1
+└── share/
+    ├── bash-completion/completions/sweep
+    ├── zsh/site-functions/_sweep
+    └── fish/vendor_completions.d/sweep.fish
+```
+
+Completions come from `sweep completion bash|zsh|fish`; the man page from the
+hidden subcommand. Both are generated at packaging time, never committed.
+
+**systemd report units (`dist/`).** `sweep.service` is `Type=oneshot`,
+`ExecStart=/usr/bin/sweep scan --json`, `StandardOutput=journal`, and hardening
+`NoNewPrivileges=yes`, `PrivateTmp=yes`, `ProtectSystem=strict`,
+`ProtectHome=read-only`. `sweep.timer` is weekly (`OnCalendar=weekly`,
+`Persistent=true`). The timer is **not** enabled by the package; document
+`systemctl enable --now sweep.timer`. Validate with `systemd-analyze verify`
+when installed, otherwise record it unavailable. Units are report-only: they
+must never run `clean`.
+
+**AUR recipes (`packaging/aur/`).** Both PKGBUILDs follow §7.1 exactly, are
+x86_64 only, and install `usr/bin/sweep`; `sweep-bin` additionally installs the
+man page, completions, and units from the release archive, and `sweep` installs
+them from the source tree after `cargo build --release --locked`. `sweep-bin`
+sets `provides=('sweep')` + `conflicts=('sweep')`; the source package sets
+`conflicts=('sweep-bin')`. `.SRCINFO` is committed in
+`makepkg --printsrcinfo` format; verifying it needs `makepkg` (not present on
+every host, so that check is a maintainer step).
+
+**Release workflow finalisation.** The `aur` job is scaffolded but gated on the
+`AUR_SSH_PRIVATE_KEY` secret and never runs on forks; it regenerates
+`sweep-bin` checksums and opens a PR in this repo, while the actual AUR push
+stays manual (§7.1). `cargo audit bin` runs in `audit-bin` against the musl
+binary so `cargo auditable` metadata is proven on every tag. `preflight`, SBOM,
+attestation, `.sha256`, and the draft release stay as scaffolded. Run
+`actionlint` locally before pushing workflow edits.
+
+**Release-candidate gate.** All local test targets pass (including M3–M6
+suites and the README/docs sync test), the release-profile binary runs `scan`,
+`doctor`, `rules list`, `top`, `history`, and `completion bash|zsh|fish` against
+a sandbox home, artifacts generate into a temp dir, and units verify where
+`systemd-analyze` exists. Tagging and publishing are maintainer-only.
+
 ---
 
 ## 8. Repository governance

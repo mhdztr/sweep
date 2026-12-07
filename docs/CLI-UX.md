@@ -54,7 +54,7 @@ tokens. Every string here is what ships (golden snapshots enforce it).
 > user-journal vacuum cannot themselves be staged. Clean `--json`, destructive
 > rules, and sudo execution remain deferred.
 
-Hidden internal: `--internal-system-pass <PLAN_PATH>` (documented in SAFETY §7).
+Hidden internal: `internal-system-pass <PLAN_PATH>` (documented in SAFETY §7).
 
 ---
 
@@ -494,3 +494,89 @@ escape sequence.
 - Screen readers: prompt text is plain sentences; progress bars degrade to
   "scanning (n rules)…" when not a TTY? → progress only when TTY (clean rules
   still print per-rule completion lines with `-v`).
+
+---
+
+## 12. Implementation notes (M4–M7)
+
+The surfaces in §2 are the target behaviour. This section pins how the remaining
+commands are built, so the copy above is not re-invented.
+
+### 12.1 `sweep history` (M4)
+
+- New module `src/cli/history.rs`; dispatch from `main.rs`.
+- `read_records(state_dir, last)` reads `history.jsonl` newest-first, skips
+  malformed lines with `warning: skipping malformed history line N`, and never
+  fails the command.
+- Empty file → `no runs recorded yet` + hint, exit 0.
+- `--logs` adds a second table (`when`, `name`, `bytes`) from `state/logs/`.
+- `--json` emits `{"version":1,"kind":"history","runs":[...]}`; human output is
+  suppressed when `--json` is set.
+- `src/report.rs` gains `HistoryReport`.
+
+### 12.2 `sweep top` (M6)
+
+- New modules `src/scan/top.rs` (bounded walker) and `src/cli/top.rs`
+  (flag handling/rendering).
+- Dir mode sums direct children to `--depth`; file mode lists individual files.
+- Never follows symlinks; never crosses mounts unless `[scan].follow_mounts`.
+- Sort by bytes, truncate to `--limit`; empty result is exit 0 with
+  `nothing ≥ 100 MiB found`.
+- `--json` emits `{"version":1,"kind":"top","roots":[...],"mode":"dirs|files",
+  "entries":[{path,bytes,files?,depth}]}`.
+
+### 12.3 `sweep doctor` (M5)
+
+- New modules `src/cli/doctor.rs` (probes) and `src/ui/doctor.rs` (pure
+  renderer, golden-testable).
+- One line per §2.5 field; a missing probe renders `unavailable (reason)` and is
+  never dropped.
+- Probes: os-release family, statvfs + fstype, package manager/AUR helper,
+  sudo/wheel, desktop/session, snapper, docker/podman, flatpak, config
+  validation, rule counts, skipped-rule reasons.
+- Read-only; no network; timeouts on external commands degrade to
+  `unavailable`.
+
+### 12.4 `sweep config` (M6)
+
+- New module `src/cli/config.rs`; `init` writes `assets/config.toml` with mode
+  `0600` and refuses overwrite unless `--force`.
+- `path` prints the resolved path (respecting `SWEEP_CONFIG` if set).
+- `edit` splits `$EDITOR` on whitespace into argv (no shell) and execs it;
+  when `$EDITOR` is unset it prints the path instead.
+- The template parses through `Config::load_from` in a test.
+
+### 12.5 Unknown-rule suggestions (M6)
+
+- `closest_rule(input)` uses Levenshtein distance, threshold 3.
+- Copy is exactly the §5 row: `error: unknown rule 'bogus'; did you mean
+  'trash'?`, exit 1.
+- The config unknown-section message uses the same suggestion machinery:
+  `[rules.pacman]` → `did you mean [rules.pacman-cache]?`.
+
+### 12.6 Completions and man page (M7)
+
+- `sweep completion bash|zsh|fish` already works and stays user-facing.
+- A hidden `internal-man-page <PATH>` renders
+  `clap_mangen::Man::new(Root::command())`; only the packaging job calls it.
+- Release archives carry `man/man1/sweep.1`,
+  `share/bash-completion/completions/sweep`, `share/zsh/site-functions/_sweep`,
+  and `share/fish/vendor_completions.d/sweep.fish` at the paths in
+  `CI-CD.md` §7.1.
+
+### 12.7 JSON stdout discipline (M6)
+
+- With `--json`, stdout contains exactly one JSON document and nothing else;
+  human/progress output goes to stderr.
+- Interactive + `--json` keeps the exact §5 refusal.
+- All documents share `version` + `kind`; clean/top/history schemas are in
+  `JSON-SCHEMAS.md`.
+
+### 12.8 Exit-code reminders that the implementation must keep
+
+| Situation | Code |
+|---|---|
+| wrong PURGE / abort / `--yes` hitting destructive | 2 |
+| system-pass child refusal or ≥1 rule error | 3 |
+| sudo unavailable / declined (normal) | 0 |
+| unknown rule / bad config / not a TTY | 1 |
