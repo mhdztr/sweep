@@ -26,7 +26,9 @@ pub fn run(_root: Root, tier: Option<TierArg>, json: bool) -> i32 {
         let detect = rule.detect(&ctx);
         let applied = matches!(detect, rules::Detect::Ready);
         let reason = match &detect {
-            rules::Detect::NotApplicable { reason } => Some(reason.clone()),
+            rules::Detect::Guarded { reason } | rules::Detect::NotApplicable { reason } => {
+                Some(reason.clone())
+            }
             rules::Detect::Ready => None,
         };
         let state = state_for(
@@ -114,6 +116,9 @@ fn state_for(
     detect: &rules::Detect,
     guard: Option<&str>,
 ) -> String {
+    if let rules::Detect::Guarded { reason } = detect {
+        return format!("guarded ({reason})");
+    }
     if let rules::Detect::NotApplicable { reason } = detect {
         return format!("disabled ({reason})");
     }

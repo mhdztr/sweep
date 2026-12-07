@@ -191,6 +191,53 @@ fn clean_action_for(ctx: &Ctx, id: &str, info: &ScanInfo) -> Option<crate::rules
         }
         "docker" => Some(crate::rules::containers::docker_action(false)),
         "podman" => Some(crate::rules::containers::podman_action(true)),
+        "downloads" | "cache-deep" | "tmp-full" => {
+            Some(CleanAction::DeletePaths(info.candidates.clone()))
+        }
+        "pkgcache-zero" => {
+            let root = ctx.var_cache_root.join("pacman/pkg");
+            let spec = if crate::rules::command_exists("paccache") {
+                crate::rules::CommandSpec {
+                    program: "paccache".into(),
+                    args: vec![
+                        "-rk0".into(),
+                        "--cachedir".into(),
+                        root.as_os_str().to_owned(),
+                    ],
+                    sudo: true,
+                    measure: vec![root.clone()],
+                    gate: crate::rules::CommandGate::None,
+                }
+            } else {
+                crate::rules::CommandSpec {
+                    program: "pacman".into(),
+                    args: vec!["-Scc".into(), "--noconfirm".into()],
+                    sudo: true,
+                    measure: vec![root],
+                    gate: crate::rules::CommandGate::None,
+                }
+            };
+            Some(CleanAction::Sudo(Box::new(CleanAction::Command(spec))))
+        }
+        "purge-logs" => {
+            let live = info.samples.clone();
+            let archives = info.candidates.clone();
+            let journal = crate::rules::CommandSpec {
+                program: "journalctl".into(),
+                args: vec!["--vacuum-size=0".into()],
+                sudo: true,
+                measure: vec![
+                    ctx.var_log_root.join("journal"),
+                    ctx.run_root.join("log/journal"),
+                ],
+                gate: crate::rules::CommandGate::None,
+            };
+            Some(CleanAction::Sudo(Box::new(CleanAction::Composite(vec![
+                CleanAction::TruncatePaths(live),
+                CleanAction::DeletePaths(archives),
+                CleanAction::Command(journal),
+            ]))))
+        }
         "snapshots-report" => None,
         _ => None,
     }
@@ -247,6 +294,25 @@ pub fn run_with_candidates(
             crate::rules::Detect::Ready => {
                 ready.push(Some(rule));
                 results.push(None);
+            }
+            crate::rules::Detect::Guarded { reason } => {
+                results.push(Some(RuleResult {
+                    id: rule.id(),
+                    title: rule.title(),
+                    category: rule.category(),
+                    tier: rule.tier(),
+                    applied: false,
+                    reason: None,
+                    needs_sudo: rule.needs_sudo(),
+                    location: rule.location(ctx),
+                    info: ScanInfo::default(),
+                    net_of: Vec::new(),
+                    skipped: BTreeMap::new(),
+                    report_only: rule.report_only(),
+                    action: None,
+                    guarded: Some(reason),
+                }));
+                ready.push(None);
             }
             crate::rules::Detect::NotApplicable { reason } => {
                 results.push(Some(RuleResult {

@@ -99,6 +99,9 @@ impl CleanAction {
 #[derive(Debug, Clone)]
 pub enum Detect {
     Ready,
+    Guarded {
+        reason: String,
+    },
     NotApplicable {
         /// "~/.cache not found" (user-cache), "~/.cache/thumbnails not
         /// found" (thumbnails), "disabled in config", "/tmp and /var/tmp
@@ -171,7 +174,7 @@ pub fn registry() -> Vec<Box<dyn Rule>> {
 pub fn scan_registry() -> Vec<Box<dyn Rule>> {
     let mut rules: Vec<_> = registry()
         .into_iter()
-        .filter(|rule| rule.tier() != Tier::Destructive && !rule.report_only())
+        .filter(|rule| !rule.report_only())
         .collect();
     rules.push(Box::new(snapshots::SnapshotsReportRule));
     rules.push(Box::new(xdg_state::XdgStateCoredumpsRule));

@@ -1,4 +1,4 @@
-use super::{Detect, Rule, Tier};
+use super::{Detect, Rule, Tier, scan_targets};
 use crate::ctx::Ctx;
 use crate::scan::{RuleScan, ScanError, ScanService};
 
@@ -23,13 +23,34 @@ impl Rule for CacheDeepRule {
     fn needs_sudo(&self) -> bool {
         false
     }
-    fn detect(&self, _ctx: &Ctx) -> Detect {
-        Detect::Ready
+    fn detect(&self, ctx: &Ctx) -> Detect {
+        if ctx.home.join(".cache").is_dir() {
+            Detect::Ready
+        } else {
+            Detect::NotApplicable {
+                reason: "~/.cache not found".into(),
+            }
+        }
     }
-    fn scan(&self, _ctx: &Ctx, _svc: &ScanService) -> Result<RuleScan, ScanError> {
-        Ok(RuleScan {
-            info: Default::default(),
-            skipped: Default::default(),
-        })
+    fn scan(&self, ctx: &Ctx, svc: &ScanService) -> Result<RuleScan, ScanError> {
+        let root = ctx.home.join(".cache");
+        let mut children = std::fs::read_dir(&root)
+            .map_err(|source| ScanError::Io {
+                path: root.clone(),
+                source,
+            })?
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                (!std::fs::symlink_metadata(&path)
+                    .is_ok_and(|metadata| metadata.file_type().is_symlink()))
+                .then_some(path)
+            })
+            .collect::<Vec<_>>();
+        children.sort();
+        let mut result = scan_targets(children.clone(), svc, None, None)?;
+        result.info.candidates = children;
+        result.info.note = Some("top-level ~/.cache entries; user-cache whitelist ignored".into());
+        Ok(result)
     }
 }

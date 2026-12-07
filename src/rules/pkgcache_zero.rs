@@ -1,4 +1,4 @@
-use super::{Detect, Rule, Tier};
+use super::{CommandGate, CommandSpec, Detect, Rule, Tier, command_exists};
 use crate::ctx::Ctx;
 use crate::scan::{RuleScan, ScanError, ScanService};
 
@@ -23,12 +23,53 @@ impl Rule for PkgcacheZeroRule {
     fn needs_sudo(&self) -> bool {
         true
     }
-    fn detect(&self, _ctx: &Ctx) -> Detect {
+    fn detect(&self, ctx: &Ctx) -> Detect {
+        if !ctx
+            .system
+            .pkgman
+            .as_deref()
+            .is_some_and(|pkgman| pkgman == "pacman")
+        {
+            return Detect::NotApplicable {
+                reason: "pacman package manager not detected".into(),
+            };
+        }
         Detect::Ready
     }
-    fn scan(&self, _ctx: &Ctx, _svc: &ScanService) -> Result<RuleScan, ScanError> {
+    fn scan(&self, ctx: &Ctx, _svc: &ScanService) -> Result<RuleScan, ScanError> {
+        let root = ctx.var_cache_root.join("pacman/pkg");
+        let spec = if command_exists("paccache") {
+            CommandSpec {
+                program: "paccache".into(),
+                args: vec![
+                    "-rk0".into(),
+                    "--cachedir".into(),
+                    root.as_os_str().to_owned(),
+                ],
+                sudo: true,
+                measure: vec![root.clone()],
+                gate: CommandGate::None,
+            }
+        } else {
+            CommandSpec {
+                program: "pacman".into(),
+                args: vec!["-Scc".into(), "--noconfirm".into()],
+                sudo: true,
+                measure: vec![root.clone()],
+                gate: CommandGate::None,
+            }
+        };
+        let note = if spec.program == "paccache" {
+            None
+        } else {
+            Some("paccache unavailable; pacman -Scc removes all package caches".into())
+        };
         Ok(RuleScan {
-            info: Default::default(),
+            info: crate::scan::ScanInfo {
+                note,
+                candidates: vec![root],
+                ..Default::default()
+            },
             skipped: Default::default(),
         })
     }

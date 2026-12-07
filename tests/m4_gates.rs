@@ -1,0 +1,147 @@
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, SystemTime};
+
+use sweep::ctx::Ctx;
+use sweep::rules::{Detect, Rule};
+use sweep::scan::{RuleScan, ScanService};
+
+fn scan_service(capture_candidates: bool) -> ScanService {
+    ScanService {
+        cancel: Arc::new(AtomicBool::new(false)),
+        events: None,
+        pool: Arc::new(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .expect("thread pool"),
+        ),
+        now: SystemTime::now(),
+        capture_candidates,
+    }
+}
+
+#[test]
+fn downloads_keep_days_rescues_newer_files() {
+    let temp = tempfile::tempdir().expect("home");
+    let downloads = temp.path().join("Downloads");
+    std::fs::create_dir_all(&downloads).expect("downloads");
+    std::fs::write(downloads.join("old.txt"), b"old").expect("old");
+    std::fs::write(downloads.join("new.txt"), b"new").expect("new");
+
+    let old = std::fs::File::options()
+        .write(true)
+        .open(downloads.join("old.txt"))
+        .expect("old file");
+    let times =
+        std::fs::FileTimes::new().set_modified(SystemTime::now() - Duration::from_secs(4 * 86_400));
+    old.set_times(times).expect("set old time");
+
+    let mut ctx = Ctx::for_test(temp.path().to_path_buf());
+    ctx.flags.keep_days = Some(2);
+    let service = scan_service(true);
+    let result = sweep::rules::downloads::DownloadsRule
+        .scan(&ctx, &service)
+        .expect("downloads scan");
+    assert_eq!(result.info.candidates.len(), 1);
+    assert!(result.info.candidates.contains(&downloads.join("old.txt")));
+    assert!(
+        result
+            .info
+            .note
+            .as_deref()
+            .is_some_and(|note| note.contains("preserved"))
+    );
+}
+
+#[test]
+fn downloads_symlink_is_guarded() {
+    let temp = tempfile::tempdir().expect("home");
+    let target = temp.path().join("target");
+    let link = temp.path().join("Downloads");
+    std::fs::create_dir_all(&target).expect("target");
+    std::os::unix::fs::symlink(&target, &link).expect("download symlink");
+    let ctx = Ctx::for_test(temp.path().to_path_buf());
+    assert!(matches!(
+        sweep::rules::downloads::DownloadsRule.detect(&ctx),
+        Detect::Guarded { .. }
+    ));
+}
+
+#[test]
+fn cache_deep_uses_top_level_children_not_whitelist() {
+    let temp = tempfile::tempdir().expect("home");
+    let cache = temp.path().join(".cache");
+    let firefox = cache.join("mozilla");
+    let custom = cache.join("custom-tool");
+    std::fs::create_dir_all(&firefox).expect("firefox");
+    std::fs::create_dir_all(&custom).expect("custom");
+    std::fs::write(firefox.join("disk.bin"), b"x").expect("firefox file");
+    std::fs::write(custom.join("disk.bin"), b"y").expect("custom file");
+    let ctx = Ctx::for_test(temp.path().to_path_buf());
+    let result = sweep::rules::cache_deep::CacheDeepRule
+        .scan(&ctx, &scan_service(true))
+        .expect("cache deep scan");
+    assert_eq!(result.info.candidates.len(), 2);
+    assert!(result.info.candidates.contains(&firefox));
+    assert!(result.info.candidates.contains(&custom));
+}
+
+#[test]
+fn tmp_full_scans_both_sandbox_roots() {
+    let temp = tempfile::tempdir().expect("home");
+    let ctx = Ctx::for_test(temp.path().to_path_buf());
+    let result: RuleScan;
+    for root in &ctx.tmp_roots {
+        std::fs::create_dir_all(root).expect("tmp root");
+        std::fs::write(root.join("leftover.txt"), b"leftover").expect("tmp file");
+    }
+    result = sweep::rules::tmp_full::TmpFullRule
+        .scan(&ctx, &scan_service(true))
+        .expect("tmp full scan");
+    assert_eq!(result.info.files, 2);
+}
+
+#[test]
+fn purge_logs_partitions_live_and_archives() {
+    let temp = tempfile::tempdir().expect("home");
+    let ctx = Ctx::for_test(temp.path().to_path_buf());
+    let mut ctx = ctx;
+    ctx.var_log_root = temp.path().join("var-log");
+    let live = ctx.var_log_root.join("app.log");
+    let archive = ctx.var_log_root.join("app.log.1.gz");
+    std::fs::create_dir_all(&ctx.var_log_root).expect("var log");
+    std::fs::write(&live, b"live").expect("live log");
+    std::fs::write(&archive, b"archive").expect("archive log");
+    let result = sweep::rules::purge_logs::PurgeLogsRule
+        .scan(&ctx, &scan_service(true))
+        .expect("purge logs scan");
+    assert_eq!(result.info.files, 2);
+    assert_eq!(result.info.candidates, vec![archive]);
+    assert_eq!(result.info.samples, vec![live]);
+}
+
+#[test]
+fn destructive_actions_are_available_in_rule_results() {
+    let temp = tempfile::tempdir().expect("home");
+    let mut ctx = Ctx::for_test(temp.path().to_path_buf());
+    ctx.tmp_roots = vec![temp.path().join("tmp")];
+    ctx.var_log_root = temp.path().join("var-log");
+    ctx.var_cache_root = temp.path().join("var-cache");
+    std::fs::create_dir_all(&ctx.tmp_roots[0]).expect("tmp");
+    std::fs::create_dir_all(&ctx.var_log_root).expect("var log");
+    std::fs::create_dir_all(&ctx.var_cache_root.join("pacman/pkg")).expect("pkg cache");
+    let out = sweep::scan::run_with_candidates(&ctx, Arc::new(AtomicBool::new(false)), None, true);
+    for id in [
+        "downloads",
+        "cache-deep",
+        "tmp-full",
+        "pkgcache-zero",
+        "purge-logs",
+    ] {
+        assert!(
+            out.results.iter().any(|result| result.id == id),
+            "missing {id}"
+        );
+    }
+}

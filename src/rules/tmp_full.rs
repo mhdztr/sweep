@@ -1,4 +1,4 @@
-use super::{Detect, Rule, Tier};
+use super::{Detect, Rule, Tier, scan_targets};
 use crate::ctx::Ctx;
 use crate::scan::{RuleScan, ScanError, ScanService};
 
@@ -23,13 +23,17 @@ impl Rule for TmpFullRule {
     fn needs_sudo(&self) -> bool {
         false
     }
-    fn detect(&self, _ctx: &Ctx) -> Detect {
-        Detect::Ready
+    fn detect(&self, ctx: &Ctx) -> Detect {
+        if ctx.tmp_roots.iter().any(|root| root.is_dir()) {
+            Detect::Ready
+        } else {
+            Detect::NotApplicable {
+                reason: "/tmp and /var/tmp not found".into(),
+            }
+        }
     }
-    fn scan(&self, _ctx: &Ctx, _svc: &ScanService) -> Result<RuleScan, ScanError> {
-        Ok(RuleScan {
-            info: Default::default(),
-            skipped: Default::default(),
-        })
+    fn scan(&self, ctx: &Ctx, svc: &ScanService) -> Result<RuleScan, ScanError> {
+        let result = scan_targets(ctx.tmp_roots.clone(), svc, None, None)?;
+        Ok(result)
     }
 }
