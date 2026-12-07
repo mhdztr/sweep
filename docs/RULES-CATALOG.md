@@ -1,8 +1,10 @@
 # sweep: Rule Catalog (spec of record)
 
-**26 rules.** This document is the source of truth for behavior; `sweep rules list`
-must always match it (CI snapshot enforces). Code changes without a same-commit
-update here are bugs.
+**26 rules today.** M5 adds three family-scoped cache rules (27–29, documented
+below as planned) for Debian/Fedora/openSUSE, bringing the total to 29. This
+document is the source of truth for behavior; `sweep rules list` must always
+match it (CI snapshot enforces). Code changes without a same-commit update here
+are bugs.
 
 **Tiers:** `+` `safe` (checked in `safe`+`regular` unless excluded) · `!`
 `caution` (visible, unchecked unless included) · `#` `destructive` (locked
@@ -62,7 +64,8 @@ selection defaults only; confirmation gates remain mandatory.
 - **Protections (shared with `tmp-full`, single source `rules::tmp::PROTECTED`):**
   subdirs matching `systemd-private-*`, `snap.mount*`, `dbus-*` *sockets*;
   entries `X11-unix`, `.XIM-unix`, `.ICE-unix`; any socket/FIFO/device node
-  (`S_ISSOCK|S_ISFIFO|S_ISCHR`); `/tmp/.X*-lock`. _(Open-fd checking deferred.)_
+  (`S_ISSOCK|S_ISFIFO|S_ISCHR`); `/tmp/.X*-lock`. Open files listed under
+  `/proc/*/fd` are skipped during `tmp` scan and execution.
 - **Action:** bottom-up walker delete of non-protected entries; never follows symlinks.
 - **Age:** default **keep ≥ 1 day old** (`keep_days=1`); `--keep-days 0` cleans all non-protected.
   Execution rechecks candidate mtimes against the same keep-days value.
@@ -374,6 +377,42 @@ rows with `lock`, each independently gated by typed `PURGE` after a summary scre
 - **Sudo:** yes. **Gate extras:** shows current total + biggest 3 files.
 - **Tests:** truncate-not-unlink semantics (inode stability), archive deletion.
 
+# Planned additions: family cache rules (M5)
+
+> These are **real rule ids**, not aliases, implemented in `rules/pkg.rs` during
+> M5. Until then they are absent from `rules list` and the summary table. They
+> replace the old “substitute on the `pacman-cache` slot” idea: ids stay honest,
+> appear only on their family, and `rules list` / JSON never show a fake
+> `pacman-cache` on Debian. Registry order: after `flatpak-unused`, before
+> `docker`. At M5, add rows 27–29 to the summary table and update the count.
+
+## 27. `apt-cache-clean`: APT package cache, `!` caution · `sudo`
+- **Family:** Debian only (`ID_LIKE` resolves to Debian). Absent on Arch/Fedora/openSUSE.
+- **Targets:** `/var/cache/apt/archives`.
+- **Action:** two argv entries in one composite: `apt clean` (remove cached
+  `.deb` files) then `apt autoclean` (remove obsolete `.deb` files). Never
+  `autoremove`; orphan package removal is out of scope for v0.1.
+- **Guard:** `apt` binary present; otherwise `NotApplicable { "apt missing" }`.
+- **Sudo:** yes (single system pass). **Preview:** `≈` size because `apt` decides
+  the real reclaimable count.
+- **Tests:** argv pair; family gating; missing-command reason; sizes marked `≈`.
+
+## 28. `dnf-cache-clean`: DNF package cache, `!` caution · `sudo`
+- **Family:** Fedora only. Absent elsewhere.
+- **Targets:** the DNF cache tree.
+- **Action:** `dnf clean all` in one argv entry.
+- **Guard:** `dnf` binary present; otherwise `NotApplicable { "dnf missing" }`.
+- **Sudo:** yes (system pass). **Preview:** `≈` until execution.
+- **Tests:** argv; family gating; missing-command reason.
+
+## 29. `zypper-cache-clean`: Zypper package cache, `!` caution · `sudo`
+- **Family:** openSUSE only. Absent elsewhere.
+- **Targets:** the Zypper package cache.
+- **Action:** `zypper clean --all` in one argv entry.
+- **Guard:** `zypper` binary present; otherwise `NotApplicable { "zypper missing" }`.
+- **Sudo:** yes (system pass). **Preview:** `≈` until execution.
+- **Tests:** argv; family gating; missing-command reason.
+
 ---
 
 # Cross-cutting behavior
@@ -381,18 +420,19 @@ rows with `lock`, each independently gated by typed `PURGE` after a summary scre
 ## Distro matrix
 | Family | Active rules | Missing (with reason surfaced by `doctor`) |
 |---|---|---|
-| **Arch** | all 26 | – |
-| Debian | 1–11, 13 (journal), 16 if docker, 17, 19, 20, 21(btrfs), + `apt-clean` substitute* | 12,14,15,25 (pacman) |
-| Fedora | same as Debian + `dnf clean` substitute* | same |
-| openSUSE | same + `zypper clean` substitute* | same |
+| **Arch** | 1–26 (27–29 hidden: wrong family) | – |
+| Debian | 1–11, 13 (journal), 16 if docker, 17, 19, 20, 21(btrfs), **27** | 12,14,15,25 (pacman), 28–29 |
+| Fedora | same as Debian with **28** instead of 27 | 12,14,15,25 (pacman), 27,29 |
+| openSUSE | same with **29** instead of 27 | 12,14,15,25 (pacman), 27–28 |
 | Other | 1–11 (+16/17/18/19/20 when tools present), 21 | pkg-manager rules |
 
-\* `apt/dnf/zypper` clean rules are **generic cache-clean entries mapped onto rule id
-`pacman-cache`'s slot only in UI grouping**; actually they get their own ids
-(`apt-cache-clean` etc.) implemented in `rules/pkg.rs` as family-specific siblings
-with `!` (caution) keep semantics (apt: `apt clean` + `apt autoclean`; dnf: `dnf clean all`;
-zypper: `zypper clean --all`). They appear ONLY on their family. This keeps ids
-honest (no fake pacman on Debian).
+Rules 27–29 (`apt-cache-clean`, `dnf-cache-clean`, `zypper-cache-clean`) are
+**real, family-scoped ids**, not aliases of `pacman-cache`. They appear only on
+their family, carry `!` caution semantics, and are implemented in `rules/pkg.rs`.
+This keeps ids honest (no fake pacman on Debian) and lets `rules list` / JSON
+name the actual command family. A missing command on the matching family is a
+`NotApplicable` reason naming it (e.g. `"dnf missing"`), so `doctor` can explain
+the absence.
 
 ## Rule lifecycle states (as shown by `rules list`)
 `hidden` (detect NotApplicable) · `ready` · `guarded(reason)` · `checked-by-preset`
@@ -412,3 +452,57 @@ detect (present/absent/edge) · scan exactness (bytes+files on fixture) · age g
 boundaries (N-1, N, N+1 days) · clean survivors list · guard behavior where
 declared · argv snapshot where external command · config key parsing where
 declared. **No rule ships without its tests (M3/M4 acceptance gates).**
+
+---
+
+## Implementation map (M3–M7)
+
+Where each rule is built, what its scan returns, and which pass runs its action.
+Every action is a `CleanAction` (see `ARCHITECTURE.md` §19.1); `Sudo(...)` means
+it runs in the single system pass, everything else in the user pass.
+
+| Rule | Source | Scan | Action | Pass | Tests |
+|---|---|---|---|---|---|
+| `pacman-cache` | `rules/pkg.rs` | `du` cache root unprivileged | `Sudo(Command(paccache -rk<N> --cachedir ROOT))` | system | argv, keep override, missing paccache |
+| `journal-system` | `rules/pkg.rs` | `journalctl --disk-usage` or `du` | `Sudo(Command(journalctl --vacuum-size=<max>))` | system | argv, human-size parse |
+| `aur-builds` | `rules/pkg.rs` | per-repo `src`/`pkg`/logs walk | `DeletePaths(candidates)` | user | `.git` kept, in-progress kept |
+| `orphans` | `rules/pkg.rs` | `pacman -Qtdq` + `--print` sizes | `Sudo(Command(pacman -Rns --noconfirm <pkgs>))` | system | argv order == preview list, exclude |
+| `flatpak-unused` | `rules/pkg.rs` | `flatpak uninstall --dry-run` parse | `Composite([Command(user), Sudo(Command(system))])` | both | split halves, no-unused half omitted |
+| `docker` | `rules/containers.rs` | `docker system df --format json` | `Composite([...prune...])`, volume step gated | user (+system if root) | volume gate, sub-row defaults |
+| `podman` | `rules/containers.rs` | `podman info --format json` + df | `Composite` split rootless/rootful | both | rootless has no sudo half |
+| `dev-artifacts` | `rules/dev.rs` | single home walk, recursive-newest | `DeletePaths(candidates)` | user | 30d boundary, `.git`, self-exclusion |
+| `steam-shader` | `rules/steam.rs` | Steam shader paths | `DeletePaths(existing)` | user | detect absent, existing filter |
+| `snapshots-report` | `rules/snapshots.rs` | `system::snapper` | `None` (report-only) | — | never in a plan |
+| `downloads` | `rules/downloads.rs` | XDG Downloads walk, keep-days | `DeletePaths(candidates)` | user | keep-days survivors, symlink guard |
+| `cache-deep` | `rules/cache_deep.rs` | `~/.cache` children, no whitelist | `DeletePaths(top-level)` | user | whitelist ignored, guards hold |
+| `tmp-full` | `rules/tmp_full.rs` | `/tmp` + `/var/tmp`, no age gate | `DeletePaths(candidates)` | user | protected + open-fd survive |
+| `pkgcache-zero` | `rules/pkgcache_zero.rs` | `paccache --dryrun -rk0` | `Sudo(Command(paccache -rk0))` or `pacman -Scc` fallback | system | argv variants, warning |
+| `purge-logs` | `rules/purge_logs.rs` | `/var/log` partition | `Sudo(Composite([TruncatePaths(live), DeletePaths(archives), Command(journalctl --vacuum-size=0)]))` | system | truncate-not-unlink (inode) |
+| `apt-cache-clean` | `rules/pkg.rs` | cache size `≈` | `Sudo(Command(apt clean)) + Sudo(Command(apt autoclean))` | system | argv pair, Debian-only |
+| `dnf-cache-clean` | `rules/pkg.rs` | cache size `≈` | `Sudo(Command(dnf clean all))` | system | argv, Fedora-only |
+| `zypper-cache-clean` | `rules/pkg.rs` | cache size `≈` | `Sudo(Command(zypper clean --all))` | system | argv, openSUSE-only |
+
+### Scan honesty requirements used by the map
+
+- Size is *reclaimable now* after age gates; an external command that decides the
+  number shows `≈` until execution.
+- `action` is built during scan so `--dry-run` prints the exact argv; tests
+  snapshot the same value execution consumes.
+- `snapshots-report` and every report-only rule always carry `action: None` and
+  are filtered from plan construction.
+- A rule whose action is a command must expose a pure argv constructor
+  (`pacman_cache_command`, `docker_action`, …) so tests never spawn sudo.
+
+### Per-rule test matrix (mandatory)
+
+For every rule in the map:
+
+1. detect: present / absent / command missing / disabled-in-config;
+2. scan: exact bytes and file count on a fixture;
+3. age gate (where applicable): N-1, N, N+1 days;
+4. clean: survivor list (what must remain);
+5. guard: the declared guard fires with the exact reason copy;
+6. argv: `insta` snapshot for every external command;
+7. config: every key that alters the rule.
+
+The M3/M4 acceptance gates are not met until this matrix exists and is green.

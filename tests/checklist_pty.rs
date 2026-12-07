@@ -41,6 +41,8 @@ fn rr(id: &'static str, tier: Tier, bytes: u64) -> RuleResult {
         net_of: Vec::new(),
         skipped: BTreeMap::new(),
         report_only: false,
+        action: None,
+        guarded: None,
     }
 }
 

@@ -1,12 +1,75 @@
-use super::{Detect, Rule, Tier, command_exists, command_output};
+use super::{
+    CleanAction, CommandGate, CommandSpec, Detect, Rule, Tier, command_exists, command_output,
+};
 use crate::ctx::Ctx;
 use crate::scan::{RuleScan, ScanError, ScanInfo, ScanService};
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
 pub struct DockerRule;
 pub struct PodmanRule;
+
+pub fn docker_action(_rootless: bool) -> CleanAction {
+    let specs = [
+        ("image", vec!["image", "prune", "-af"]),
+        ("build", vec!["builder", "prune", "-af"]),
+        ("container", vec!["container", "prune", "-f"]),
+        ("volume", vec!["volume", "prune", "-f"]),
+    ];
+    CleanAction::Composite(
+        specs
+            .into_iter()
+            .map(|(kind, args)| {
+                CleanAction::Command(CommandSpec {
+                    program: "docker".into(),
+                    args: args.into_iter().map(OsString::from).collect(),
+                    sudo: false,
+                    measure: vec![],
+                    gate: if kind == "volume" {
+                        CommandGate::Volume
+                    } else {
+                        CommandGate::None
+                    },
+                })
+            })
+            .collect(),
+    )
+}
+
+pub fn podman_action(rootless: bool) -> CleanAction {
+    let mut actions = vec![
+        CleanAction::Command(CommandSpec {
+            program: "podman".into(),
+            args: vec![
+                OsString::from("image"),
+                OsString::from("prune"),
+                OsString::from("-af"),
+            ],
+            sudo: false,
+            measure: vec![],
+            gate: CommandGate::None,
+        }),
+        CleanAction::Command(CommandSpec {
+            program: "podman".into(),
+            args: vec![
+                OsString::from("container"),
+                OsString::from("prune"),
+                OsString::from("-f"),
+            ],
+            sudo: false,
+            measure: vec![],
+            gate: CommandGate::None,
+        }),
+    ];
+    if !rootless {
+        for action in &mut actions {
+            *action = CleanAction::Sudo(Box::new(action.clone()));
+        }
+    }
+    CleanAction::Composite(actions)
+}
 
 impl Rule for DockerRule {
     fn id(&self) -> &'static str {

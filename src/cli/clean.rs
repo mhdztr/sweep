@@ -454,13 +454,22 @@ pub fn build_plan_items(selected: &[Selected], results: &[scan::RuleResult]) -> 
         results.iter().map(|result| (result.id, result)).collect();
     selected
         .iter()
+        .filter(|item| item.id != "snapshots-report")
         .filter_map(|item| {
             by_id.get(item.id).map(|result| PlanItem {
                 id: item.id,
-                needs_sudo: result.needs_sudo,
+                needs_sudo: result.needs_sudo
+                    || result
+                        .action
+                        .as_ref()
+                        .is_some_and(|action| action.requires_sudo()),
                 tier: result.tier,
+                action: result.action.clone().unwrap_or_else(|| {
+                    crate::rules::CleanAction::DeletePaths(result.info.candidates.clone())
+                }),
                 paths: result.info.candidates.clone(),
                 purge_ack: false,
+                volume_confirmed: false,
                 guard_overridden: item.guard_overridden,
             })
         })

@@ -54,7 +54,7 @@ impl ScanInfo {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Default)]
 pub struct RuleScan {
     pub info: ScanInfo,
     pub skipped: BTreeMap<SkipKind, u64>,
@@ -107,6 +107,8 @@ pub struct RuleResult {
     /// for -v output only.
     pub skipped: BTreeMap<SkipKind, u64>,
     pub report_only: bool,
+    pub action: Option<crate::rules::CleanAction>,
+    pub guarded: Option<String>,
 }
 
 pub struct Totals {
@@ -118,6 +120,80 @@ pub struct Totals {
 pub struct ScanOutput {
     pub results: Vec<RuleResult>,
     pub totals: Totals,
+}
+
+fn clean_action_for(ctx: &Ctx, id: &str, info: &ScanInfo) -> Option<crate::rules::CleanAction> {
+    use crate::rules::CleanAction;
+
+    match id {
+        "pacman-cache" => {
+            let keep = ctx.config.rules.pacman_cache.keep_versions.unwrap_or(
+                if ctx.effective_preset() == crate::cli::Preset::Full {
+                    0
+                } else {
+                    2
+                },
+            );
+            let root = ctx.var_cache_root.join("pacman/pkg");
+            Some(CleanAction::Sudo(Box::new(CleanAction::Command(
+                crate::rules::pkg::pacman_cache_command(keep, &root),
+            ))))
+        }
+        "journal-system" => {
+            let max_size = ctx
+                .config
+                .rules
+                .journal_system
+                .max_size
+                .as_deref()
+                .unwrap_or("100M");
+            Some(CleanAction::Sudo(Box::new(CleanAction::Command(
+                crate::rules::pkg::journal_system_command(
+                    max_size,
+                    &crate::rules::pkg::journal_system_paths(ctx),
+                ),
+            ))))
+        }
+        "aur-builds" | "dev-artifacts" | "steam-shader" => {
+            Some(CleanAction::DeletePaths(info.candidates.clone()))
+        }
+        "orphans" => {
+            let packages: Vec<String> = info
+                .note
+                .as_deref()
+                .and_then(|note| note.split_once(" · ").map(|(_, names)| names))
+                .map(|names| {
+                    names
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some(crate::rules::pkg::orphan_command(packages))
+        }
+        "flatpak-unused" => {
+            let runtimes: Vec<String> = info
+                .note
+                .as_deref()
+                .and_then(|note| note.split_once(" · ").map(|(_, names)| names))
+                .map(|names| {
+                    names
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some(crate::rules::pkg::flatpak_unused_action(&runtimes))
+        }
+        "docker" => Some(crate::rules::containers::docker_action(false)),
+        "podman" => Some(crate::rules::containers::podman_action(true)),
+        "snapshots-report" => None,
+        _ => None,
+    }
 }
 
 /// Run the full scan: detect → parallel rule walks (scoped threads outside
@@ -186,6 +262,8 @@ pub fn run_with_candidates(
                     net_of: Vec::new(),
                     skipped: BTreeMap::new(),
                     report_only: rule.report_only(),
+                    action: None,
+                    guarded: None,
                 }));
                 ready.push(None);
             }
@@ -261,6 +339,7 @@ pub fn run_with_candidates(
                     BTreeMap::new(),
                 ),
             };
+            let action = clean_action_for(ctx, rule.id(), &info);
             RuleResult {
                 id: rule.id(),
                 title: rule.title(),
@@ -274,6 +353,8 @@ pub fn run_with_candidates(
                 net_of: Vec::new(),
                 skipped,
                 report_only: rule.report_only(),
+                action,
+                guarded: None,
             }
         })
         .collect();

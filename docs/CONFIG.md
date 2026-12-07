@@ -82,3 +82,81 @@ path name) → `scan` = walk each path applying glob at each level + age filter 
 `clean` = delete matched files (age-gated, symlinks unlinked only). Tier honored
 (including destructive → PURGE gate applies). `sudo=true` custom rules allowed but
 root path validation requires absolute expanded path outside `/etc,/usr,/boot`.
+
+---
+
+## 11. Implementation notes (M6)
+
+### 11.1 Custom rule pipeline
+
+- `CustomRuleConfig` lives in `src/config.rs`:
+  ```rust
+  pub struct CustomRuleConfig {
+      pub id: String,
+      pub title: String,
+      pub paths: Vec<String>,
+      pub glob: String,
+      pub older_than_days: u32,
+      pub tier: String,
+      #[serde(default)]
+      pub sudo: bool,
+  }
+  ```
+  `Config` gains `pub custom: Vec<CustomRuleConfig>`.
+- `registry_with_custom(&[CustomRuleConfig])` and
+  `scan_registry_with_custom(...)` build the live registry; `registry()` /
+  `scan_registry()` remain thin wrappers over the built-ins only.
+- `CustomRule` is defined in `src/rules/custom.rs`. Its `id()` returns
+  `&'static str`, so the configured id is interned once with `Box::leak` (one
+  allocation per custom rule per process, bounded by config size). This is
+  deliberate; a test asserts two rules keep stable ids. Replace with `Arc<str>`
+  if the pipeline ever changes.
+- Validation happens at config load, not at execution:
+  - id regex `^[a-z0-9-]{3,40}$`, reserved prefixes `tmp-` / `pacman-` rejected;
+  - tier ∈ {safe, caution, destructive};
+  - ≥ 1 path, every path expands under `ctx.home` or an allowed system root;
+  - glob compiles (`glob` crate semantics, no shell);
+  - `older_than_days` required, ≥ 0;
+  - `sudo=true` requires an absolute root outside `/etc`, `/usr`, `/boot`, and
+    the user-data directories;
+  - unknown keys are errors.
+- Scan walks each path, applies the glob at each level, applies the age gate,
+  and sets `DeletePaths(candidates)` (or `Sudo(DeletePaths(...))`).
+  `detect` = all paths exist, else `NotApplicable` naming the first missing one.
+
+### 11.2 Config commands
+
+| Command | Behaviour |
+|---|---|
+| `sweep config init` | write the annotated template with mode `0600`; refuse existing file unless `--force` |
+| `sweep config path` | print the resolved path (`SWEEP_CONFIG` wins, else XDG config) |
+| `sweep config edit` | split `$EDITOR` on whitespace into argv (no shell) and exec; if unset, print the path |
+
+The template is `assets/config.toml`: every section above with commented
+defaults. A test feeds it through `Config::load_from` so it cannot drift.
+
+### 11.3 Precedence matrix (must be tested)
+
+| Setting | Flag | Env | Config | Default |
+|---|---|---|---|---|
+| preset | `--preset` | `SWEEP_PRESET` | `[general] preset` | `regular` |
+| keep-days | `--keep-days` | `SWEEP_KEEP_DAYS` | `[general] keep_days` | `1` |
+| trash | `--trash` | – | `[general] trash_instead_of_delete` | `false` |
+| color | `--no-color` / `--color` | `NO_COLOR` / `FORCE_COLOR` | `[general] color` | auto |
+| unicode | `--no-unicode` | – | `[general] unicode` | auto |
+
+Flags win over env, env over config, config over defaults. Invalid env values
+are `CtxError::Flags` (exit 1). Env-var tests serialize with `ENV_LOCK`.
+
+### 11.4 `[scan].exclude_paths`
+
+Honored by every home-scoped walker (`WalkOptions.exclude`). Paths are
+canonicalised under `ctx.home`; protected roots are rejected at validation time.
+Excluded paths are never descended and never counted.
+
+### 11.5 Unknown-section suggestions
+
+An unknown `[rules.<id>]` section is an error with a Levenshtein suggestion when
+a close registered id exists:
+`error: config: unknown rule section [rules.pacman]; did you mean [rules.pacman-cache]?`
+exit 1. Same machinery as the unknown-rule CLI suggestion.

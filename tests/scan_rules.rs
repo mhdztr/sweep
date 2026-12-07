@@ -16,8 +16,8 @@ use sweep::scan::ScanService;
 use sweep::scan::walker::SkipKind;
 
 /// Age-relative file time: `secs` before now.
-fn ft_age(secs: u64) -> filetime::FileTime {
-    filetime::FileTime::from_system_time(SystemTime::now() - Duration::from_secs(secs))
+fn ft_age(secs: u64) -> SystemTime {
+    SystemTime::now() - Duration::from_secs(secs)
 }
 
 fn ctx_for(home: &Path) -> Ctx {

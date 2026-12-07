@@ -133,24 +133,27 @@ paths are excluded at scan and checked again before the tmp removal pass. The
 
 ```
 parent (user pass complete):
-  1. plan_selected_sudo = [items…] with per-item {id, gate_ack?, config_hash}
+  1. plan_selected_sudo = [items…] with per-item {id, action, purge_ack?}
   2. write plan JSON to state/tmp/system-pass-<run_id>.json (mode 0600):
-       { schema:1, run_id, uid, created_at, cfg_hash,
-         items:[{id, params…, purge_ack: bool}], digest: sha256(canonical ∪ secret-less fields ∪ uid) }
-  3. prompt P4 (once) → if declined: mark skipped, done
-  4. exec `sudo --preserve-env=SWEEP_CONFIG? no, env NOT preserved;
-     argv: sweep --internal-system-pass <path>`   (argv only, no shell)
+       { v:1, run_id, uid, created_unix,
+         items:[{id, action, purge_ack: bool}], digest: sha256(canonical body) }
+  3. prompt P4 (once) → if declined: mark skipped, done (exit 0)
+  4. exec elevation once, argv only, no shell, no inherited env beyond PATH:
+     sudo -- <current_exe> internal-system-pass <path>     (pkexec fallback)
 child (internal pass):
-  5. re-parse, rebuild Ctx (fresh config read), verify uid == plan.uid,
-     verify digest, verify schema, ensure real $HOME (or SWEEP_TEST_GUARD harness)
+  5. open the path; refuse non-regular files, mode != 0600, or foreign uid;
+     check v, ≤ 64 items, 300 s TTL, and the digest
   6. for each item: re-run detect() → must be Ready; re-verify gate acks exist
-     for destructive ids; re-validate allowed prefixes (same check as user pass)
+     for destructive ids; re-validate allowed prefixes (same check as user pass),
+     reject `..` and symlink ancestors
   7. execute sequentially; emit single JSON result on stdout:
        { ok:[{id,freed,removed}], skipped:[…], errors:[{id,message}] }
   8. parent merges child JSON into RunReport (never trusts free text/other streams)
 ```
 Fail-safe: any step 5/6 failure → child refuses, parent reports
-`system pass refused: <reason>` (exit 3), user pass results unaffected.
+`system pass refused: <reason>` (exit 3), user pass results unaffected. Missing
+`sudo`/`pkexec` degrades to `skipped (sudo unavailable)` and exit 0. The parent
+deletes the plan file in a guard even when the child fails.
 
 ## 8. Audit log & history (what gets recorded)
 
@@ -217,3 +220,101 @@ duration_ms, dry_run. Pruned to `history_keep_runs` (100).
 | Guard processes | fake /proc seed (injectable procfs) → guarded detect + P6 | rules/browsers |
 | Lock | second concurrent instance exits 1 | command_tests |
 | Snapshot fidelity | docs table == `rules list` JSON == implementation | golden, CI |
+
+---
+
+## 13. Gate and system-pass implementation contract (M3–M7)
+
+This section pins the *implementation* of the guarantees above so a future
+change cannot quietly reorder a gate.
+
+### 13.1 Single validation point
+
+`Plan::validate` is the only place that decides whether a plan may mutate. It
+runs before the user pass and before the system pass, and returns `GateError`
+(exit 2) or `PlanError` (exit 1) without touching the filesystem. It enforces,
+in order:
+
+1. plan schema version;
+2. every caution item has `caution_confirmed`;
+3. every destructive item has `purge_typed`;
+4. every action with `CommandGate::Volume` has `volume_confirmed`;
+5. every `requires_sudo()` item is allowed by the M5 system-pass path;
+6. `--yes` never sets `purge_typed` (set only by real P3 input or the explicit
+   `--i-know-what-im-doing` bypass).
+
+`execute()` must never re-derive a gate decision; it trusts `validate`.
+
+### 13.2 Interactive gate order
+
+```
+P6/P2 per-row pre-flight (guards, caution lists)
+  → P1 summary (default cancel)
+  → P3 one per selected destructive category (exact word PURGE)
+  → P5 volume word (exact word volumes, only if selected)
+  → P4 sudo authorisation (once)
+  → user pass
+  → single system pass
+```
+
+Any abort at P1/P2/P3/P5/P6 returns **2** before a plan executes, and the
+filesystem manifest is unchanged. Aborting a later P3 after an earlier P3 was
+accepted is still all-or-nothing: no item runs. P4 decline is not an abort: it
+marks each sudo item `skipped (sudo declined)` and exits 0.
+
+### 13.3 Scripted destructive refusal
+
+`--yes` never stands in for a typed word. In a scripted flow with a destructive
+row selected and no `--i-know-what-im-doing`, print exactly:
+
+```
+--yes does not confirm destructive rules; re-run with --preset full --i-know-what-im-doing for scripting
+```
+
+and return 2. The bypass flag prints exactly one stderr banner:
+
+```
+warning: --i-know-what-im-doing unlocks destructive rules; the typed PURGE gate still applies
+```
+
+and then sets `purge_typed` for the selected destructive ids. It does not skip
+P5 (volumes), P2 (caution lists), or the system-pass validation.
+
+### 13.4 System-pass trust model
+
+The parent must not pass argv, environment, or free text to the child. It passes
+one path to a `0600` plan file. The child independently:
+
+- refuses non-regular files, mode != `0600`, foreign uid;
+- checks version, ≤ 64 items, 300 s TTL, and the SHA-256 digest over the
+  canonical body;
+- resolves every path against `system_paths_allowed(id)` and rejects `..` or a
+  symlink ancestor;
+- re-runs each rule's `detect()` and re-checks destructive acks;
+- executes argv-only and prints exactly one JSON result to stdout.
+
+The parent merges only that JSON; it never trusts stderr or other streams. Any
+child refusal is exit 3 and leaves the successful user pass intact. Missing
+`sudo`/`pkexec` degrades to `skipped (sudo unavailable)` with exit 0 per
+CLI-UX §5.
+
+### 13.5 Execution-time re-checks
+
+Immediately before every unlink, `exec/del.rs` re-checks prefix, never-touch,
+symlink ancestor, open fd (`/proc/*/fd`), and the age gate. A file that became
+open after scanning is `skipped (open fd)`; a path that became a symlink is
+`skipped (symlink)`. This is defence in depth; the scan-time check is not
+trusted alone.
+
+### 13.6 Report-only invariant
+
+`snapshots-report` has `action: None`, is visible but not selectable
+(`REPORT_ONLY_IDS`), and `build_plan_items` filters report-only results. It can
+never reach `execute()`.
+
+### 13.7 Never-touch enforcement
+
+All rules (built-in and custom) root under `ctx.home` or an allowlisted system
+path. Custom rules with `sudo=true` require an absolute expanded path outside
+`/etc`, `/usr`, `/boot`, and the user-data directories. A protected root is a
+validation error at config load, not a runtime surprise.

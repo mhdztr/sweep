@@ -33,20 +33,20 @@ fn seed(home: &Path, relative: &str, bytes: usize) -> PathBuf {
     let path = home.join(relative);
     std::fs::create_dir_all(path.parent().expect("parent")).expect("parent dirs");
     std::fs::write(&path, vec![b'x'; bytes]).expect("seed");
-    filetime::set_file_mtime(
-        &path,
-        filetime::FileTime::from_system_time(SystemTime::now() - Duration::from_secs(3600)),
-    )
-    .expect("old mtime");
+    std::fs::File::open(&path)
+        .expect("open mtime")
+        .set_times(
+            std::fs::FileTimes::new().set_modified(SystemTime::now() - Duration::from_secs(3600)),
+        )
+        .expect("old mtime");
     path
 }
 
 fn set_age(path: &Path, age: Duration) {
-    filetime::set_file_mtime(
-        path,
-        filetime::FileTime::from_system_time(SystemTime::now() - age),
-    )
-    .expect("set mtime");
+    std::fs::File::open(path)
+        .expect("open mtime")
+        .set_times(std::fs::FileTimes::new().set_modified(SystemTime::now() - age))
+        .expect("set mtime");
 }
 
 #[test]

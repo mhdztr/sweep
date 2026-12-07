@@ -212,7 +212,7 @@ exec::run:
   sys = plan.selected.filter(sudo=true)
   if sys non-empty and not dry_run:
       if sudo available:  write plan.json (state/tmp) →
-                          spawn `sudo sweep --internal-system-pass plan.json`
+                          spawn `sudo sweep internal-system-pass plan.json`
                           (validated: schema, gate_acks, rule ids, checksum) → collect
       else: mark all sys items skipped{sudo declined/unavailable}
   aggregate → RunReport
@@ -321,9 +321,9 @@ walk(root):
   `TERM != dumb` ∧ (tty or `--color always`).
 - **Width handling:** `terminal_size()`; ≥100 cols → full table; 60–99 → drop
   `files` column + shorten paths with `~/…/tail`; <60 → compact list rows
-  (two-line per rule). `--no-unicode` swaps box drawing to ASCII; tier and state
-  glyphs are ASCII in every mode (D13) (`scan`'s `·`/`—` chrome is not yet
-  ASCII-clean under the flag; see ROADMAP M3).
+  (two-line per rule). `--no-unicode` swaps box drawing to ASCII and makes
+  `scan` table chrome ASCII (header separators `-`, footer/table separators
+  `|`, placeholders `-`); tier and state glyphs are ASCII in every mode (D13).
 - **Checklist:** hand-rolled prompt loop (D14) over a pure, renderer-agnostic
   `ui::checklist::Selection` state model; the frame renderer is pure
   (`ui::render::render_frame`), raw mode/keys live in `ui::tty` (D15, `libc`
@@ -505,7 +505,7 @@ exit ≠ 0. `-v` adds per-rule argv + errno context.
 | `dirs` | XDG resolution (home/config/state/data) |
 | `nix` (features: fs, process) / `libc` | statvfs, flock, kill, signal setup |
 | `glob` (or `globset`) | custom rules + protected globs |
-| `filetime` | (optional) explicit mtime handling for age gates if needed |
+| `std::fs::FileTimes` | fixture mtime seeding via opened handles in tests (MSRV-safe) |
 | `thiserror` + `anyhow` | error layers |
 | `ulid` or hand-rolled ts+rand | `run_id` |
 | dev: `assert_cmd`, `predicates`, `tempfile`, `insta` (json + text), `serial_test` | tests (lock file makes tests serial where needed) |
@@ -529,7 +529,7 @@ exit ≠ 0. `-v` adds per-rule argv + errno context.
   `Ctx::home != real $HOME`** (env var `SWEEP_TEST_GUARD=1` set by harness; main
   aborts if guard present and target is real home).
 - **Rule tests:** for each rule: detect on/off scenarios, scan counts/bytes exact,
-  age gates (seeded mtimes via `filetime`), clean result + survivors.
+  age gates (seeded mtimes via `std::fs::FileTimes`), clean result + survivors.
 - **Gate tests:** PURGE wrong text → GateError(2); `--yes` does not bypass
   destructive; `--i-know-what-im-doing` does (documented behavior locked by test).
 - **Golden tests (`insta`):** `scan` table (wide/narrow/no-unicode/no-color),
@@ -557,3 +557,149 @@ releases are tag-driven (`v*`) and ship `.sha256`, a CycloneDX SBOM, and SLSA
 provenance. AUR is the primary channel (`sweep-bin` first, then a source
 package); Flatpak is deferred (D11) because the sandbox has a private `/tmp` and
 no sudo. `sweep` itself performs no network I/O.
+
+---
+
+## 19. M3–M7 implementation specifics
+
+This section is the canonical answer to “how is the remaining roadmap built?”.
+The task-level order lives in `ROADMAP.md` → *Detailed execution breakdown*.
+The rule specs live in `RULES-CATALOG.md`; the gate semantics live in
+`SAFETY.md`; the CLI copy lives in `CLI-UX.md`.
+
+### 19.1 Action-bearing scan results (M3)
+
+`PlanItem` stops carrying only paths. Every scan result may carry an
+`Option<CleanAction>`, and execution is a small interpreter over actions.
+
+```rust
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandSpec {
+    pub program: String,
+    pub args: Vec<std::ffi::OsString>,
+    pub sudo: bool,
+    /// Roots used for before/after measurement in the pass that runs it.
+    pub measure: Vec<std::path::PathBuf>,
+    /// `Volume` requires the P5 typed word; `None` needs no extra gate.
+    pub gate: CommandGate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommandGate { None, Volume }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CleanAction {
+    DeletePaths(Vec<std::path::PathBuf>),
+    TruncatePaths(Vec<std::path::PathBuf>),
+    Command(CommandSpec),
+    Composite(Vec<CleanAction>),
+    /// Run the wrapped action in the single system pass.
+    Sudo(Box<CleanAction>),
+}
+
+impl CleanAction {
+    pub fn requires_sudo(&self) -> bool;          // recursive
+    pub fn contains_volume_gate(&self) -> bool;   // recursive
+    pub fn as_paths(&self) -> Option<&[std::path::PathBuf]>;
+}
+```
+
+`RuleScan` and `RuleResult` gain `action: Option<CleanAction>`; `RuleResult`
+also gains `guarded: Option<String>` (mapped from `Detect::Guarded` into
+`RowState::Guarded`). `build_plan_items` uses the action when present and falls
+back to `DeletePaths(info.candidates)` for path-only rules.
+
+Why actions live in the scan result:
+
+- `--dry-run` prints the exact argv that execution will use, without a second
+  scan;
+- tests snapshot the same value execution consumes;
+- the sudo pass serialises exactly one action per item;
+- report-only rules are provably action-free (`action: None`).
+
+### 19.2 New and split modules
+
+| Path | Responsibility | Milestone |
+|---|---|---|
+| `src/exec/sudo_plan.rs` | `SudoPlan`, digest, read/validate, TTL, allowlist | M5 |
+| `src/cli/internal.rs` | hidden `internal-system-pass <file>` child entry | M5 |
+| `src/cli/history.rs` | `sweep history` viewer (`--last`, `--json`, `--logs`) | M4 |
+| `src/cli/top.rs` + `src/scan/top.rs` | bounded biggest-files/dirs report | M6 |
+| `src/cli/doctor.rs` + `src/ui/doctor.rs` | diagnostics probes + pure renderer | M5 |
+| `src/cli/config.rs` | `config init|path|edit` | M6 |
+| `src/system/distro.rs` | `/etc/os-release` parse + family mapping | M5 |
+| `src/system/snapper.rs` | `snapper --csvout` parsing + report struct | M5 |
+| `src/system/fs.rs` | `dir_usage(path)` for command measurement | M3 |
+| `src/rules/custom.rs` | `[[custom]]` TOML rule | M6 |
+
+`src/system/mod.rs` re-exports `DistroFamily`/`classify` from `distro.rs` so
+existing imports keep working. `src/cli/clean.rs` stays the orchestrator; it
+must not grow filesystem primitives.
+
+### 19.3 Custom rule ids are interned once (M6)
+
+`Rule::id()` returns `&'static str`, threaded through `RuleResult`, `Selection`,
+and `PlanItem`. Changing that to owned strings would touch every rule and test
+for no user-visible gain. `CustomRule::new` therefore interns its configured id
+with `Box::leak(id.into_boxed_str())` exactly once per process, bounded by the
+config size. The leak is deliberate and documented in `rules/custom.rs`; a test
+asserts two custom rules keep stable ids. If the pipeline ever moves to
+`Arc<str>`, delete the leak.
+
+### 19.4 Sudo plan file and digest (M5)
+
+One elevation per run. The parent writes `system-pass-<run_id>.json` under
+`state/tmp/` with mode `0600`:
+
+```json
+{
+  "v": 1,
+  "run_id": "20261201T140315Z-1234",
+  "uid": 1000,
+  "created_unix": 1796124195,
+  "items": [ /* SudoItem DTOs */ ],
+  "digest": "9f86d0..."
+}
+```
+
+`digest = sha256(serde_json::to_vec(&Body { v, run_id, uid, created_unix,
+items }))` using `sha2`. `SudoItem` is a stable DTO derived from `PlanItem`:
+`delete_paths`, `truncate_paths`, `command`, `composite`. The child:
+
+1. refuses non-regular files, mode != `0600`, or a foreign uid;
+2. checks version, ≤ 64 items, 300 s TTL, and the digest;
+3. resolves every path against the per-rule allowlist
+   (`system_paths_allowed(id)`), rejects `..` and symlink ancestors;
+4. re-runs each rule's `detect` and re-checks destructive acks;
+5. executes, then prints one JSON `SudoResult` to stdout.
+
+No shell, no piped argv, no inherited environment beyond `PATH`. Decline or
+missing sudo degrades to `skipped (sudo declined|unavailable)` with exit 0; a
+child failure is exit 3. See `SAFETY.md` §7 and §13.
+
+### 19.5 Execution and gate order (M4–M5)
+
+`Plan::validate` is the single normative gate check, before any mutation:
+
+1. plan schema version;
+2. every caution item has `caution_confirmed`;
+3. every destructive item has `purge_typed`;
+4. every volume-gated action has `volume_confirmed`;
+5. every sudo item is allowed by the system-pass path;
+6. `--yes` never sets `purge_typed`.
+
+Interactive order: P6/P2 (per-row pre-flight) → P1 (summary) → P3 (one per
+destructive category) → P5 (volumes) → P4 (sudo) → user pass → system pass.
+Any gate abort returns 2 before a plan executes.
+
+### 19.6 Report-only rules are filtered at plan construction
+
+`snapshots-report` is visible in the checklist (`REPORT_ONLY_IDS`) but never
+selectable, and `build_plan_items` filters report-only results as defence in
+depth. Its scan always carries `action: None`.
+
+### 19.7 JSON growth (M6)
+
+`scan --json` keeps schema v1. Clean/top/history add `kind`-tagged documents
+with a shared `version`/`kind` envelope and the field order documented in
+`JSON-SCHEMAS.md`. Additive fields do not bump the version; removals do.

@@ -514,6 +514,8 @@ mod tests {
             net_of: Vec::new(),
             skipped: BTreeMap::new(),
             report_only: false,
+            action: None,
+            guarded: None,
         }
     }
 

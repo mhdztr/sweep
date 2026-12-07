@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M3 caution-rule cleanup slice:**
+  - Added action-bearing plan items for all caution-rule cleanup paths.
+  - Added pure argv constructors for pacman, journald, orphans, Flatpak,
+    Docker, and Podman cleanup; sudo-backed halves remain deferred to M5.
+  - Added generic argv execution for non-sudo action composites, Docker volume
+    gates, report-only snapshot handling, and dedicated M3 integration tests.
+
 - **M2 safe clean execution slice:**
   - `sweep clean --yes` and `--no-prompt` execute preset-selected safe rules
     without requiring a TTY.
@@ -18,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     protected tmp components, and special files; real runs write an action log
     and schema-v1 history record.
   - Added execution, mutation, state, and scripted CLI tests.
+  - Completed the 11 safe rules, including guarded browser/cache/tool rules and
+    the default-off user-coredump sub-row.
+  - `--trash` stages supported file/symlink candidates in the XDG trash and
+    reports staged items separately from freed space; the existing trash rule
+    and user-journal vacuum cannot themselves be staged.
 
 - **M1.5, repo hardening + CI/CD foundation (infra only, no `sweep` behavior
   change):**
@@ -44,10 +56,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `cargo auditable` metadata survives; milestone-commented cargo-machete
     ignores.
 
-The M2 execution slice is still pre-alpha: remaining safe rules, trash, clean
-JSON, destructive gates, sudo, and the history viewer are not implemented.
+### Changed
+
+- Replaced deprecated `filetime` fixture helpers with MSRV-safe
+  `std::fs::FileTimes` via opened handles; the dependency is removed.
 
 ### Notes
+
+The M2 safe tier is complete and M3 caution-rule actions are complete. Clean
+JSON, destructive gates, the sudo system pass, `top`, `history`, and `doctor`
+remain milestone work.
 
 - Version `0.1.0` is **unreleased**; this section absorbs changes until the
   first tag (M7).

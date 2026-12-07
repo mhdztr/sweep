@@ -14,10 +14,12 @@ Seeded from the plan doc `sweep-CONTEXT.md`; this is the live repo copy.
   safe/caution/destructive tiers) → gates (P1/P2/P3-PURGE) → two-pass execution
   (user pass, then one batched sudo pass) → summary card + history append.
 - **Docs in this repo:** `README.md` (pitch) · `AGENTS.md` (agent entry) ·
-  `ROADMAP.md` (live status) · this file · `docs/MASTER-PLAN.md` ·
-  `docs/ARCHITECTURE.md` · `docs/RULES-CATALOG.md` · `docs/CLI-UX.md` ·
-  `docs/SAFETY.md` · `docs/CONFIG.md` · `docs/JSON-SCHEMAS.md` ·
-  `docs/CI-CD.md` (CI/CD, security scanning, release, AUR packaging).
+  `ROADMAP.md` (live status **+ detailed M3–M7 execution breakdown**) · this file ·
+  `docs/MASTER-PLAN.md` · `docs/ARCHITECTURE.md` · `docs/RULES-CATALOG.md` ·
+  `docs/CLI-UX.md` · `docs/SAFETY.md` · `docs/CONFIG.md` ·
+  `docs/JSON-SCHEMAS.md` · `docs/CI-CD.md` (CI/CD, security scanning, release,
+  AUR packaging). The execution breakdown in `ROADMAP.md` is authoritative for
+  file/function/test/commit-level order; the topical docs remain the specs.
 
 ## 2. Decision records (ADR-lite, normative)
 
@@ -53,7 +55,7 @@ and top-20 preview; self-exclusion of the sweep repo mandatory.
 **D7: Destructive bypass = `--i-know-what-im-doing` only.** `--yes` never implies it.
 
 **D8: Sudo = single batched system pass** via
-`sudo sweep --internal-system-pass <plan.json>` with schema+digest+uid validation;
+`sudo sweep internal-system-pass <plan.json>` with schema+digest+uid validation;
 pkexec fallback; decline reported, not fatal.
 
 **D9: Snapshot deletion: never.** Snapper support measures/reports only.
