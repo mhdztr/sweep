@@ -2,6 +2,7 @@
 
 use crate::ctx::Ctx;
 use crate::exec::{ExecError, ItemReport, PlanItem};
+use crate::rules::CleanAction;
 use crate::scan::walker::EntryKind;
 use std::fs;
 use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
@@ -95,6 +96,7 @@ pub fn remove_items(
         "browser-cache" => Some(crate::system::proc::BROWSERS),
         "editor-cache" => Some(crate::system::proc::EDITORS),
         "app-caches" => Some(crate::system::proc::APP_CACHES),
+        "cache-deep" => Some(&["firefox", "code", "chromium", "chrome", "steam"][..]),
         "steam-shader" => Some(crate::system::proc::STEAM),
         _ => None,
     };
@@ -183,6 +185,28 @@ pub fn remove_items(
     };
 
     let now = SystemTime::now();
+    if let CleanAction::TruncatePaths(paths) = &item.action {
+        for path in paths {
+            if !check_prefix_allowed(ctx, path) || has_symlink_ancestor(path) {
+                errors.push(format!("refusing unsafe truncate: {}", path.display()));
+                continue;
+            }
+            match fs::OpenOptions::new().write(true).truncate(true).open(path) {
+                Ok(_) => {
+                    removed = removed.saturating_add(1);
+                }
+                Err(error) => errors.push(format!("{}: {error}", path.display())),
+            }
+        }
+        return Ok(ItemReport {
+            id: item.id,
+            freed,
+            removed,
+            staged,
+            skipped,
+            errors,
+        });
+    }
     let Some(paths) = item.action.as_paths() else {
         return Err(ExecError::Other("action is not path-based".to_string()));
     };

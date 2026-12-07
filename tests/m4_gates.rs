@@ -190,6 +190,33 @@ fn destructive_plan_requires_purge_ack() {
 }
 
 #[test]
+fn truncate_action_preserves_inode() {
+    use std::os::unix::fs::MetadataExt as _;
+    use sweep::exec::PlanItem;
+    use sweep::rules::{CleanAction, Tier};
+
+    let temp = tempfile::tempdir().expect("home");
+    let log = temp.path().join("app.log");
+    std::fs::write(&log, b"live log contents").expect("log");
+    let before = std::fs::metadata(&log).expect("before").ino();
+    let ctx = Ctx::for_test(temp.path().to_path_buf());
+    let item = PlanItem {
+        id: "purge-logs",
+        needs_sudo: false,
+        tier: Tier::Destructive,
+        action: CleanAction::TruncatePaths(vec![log.clone()]),
+        paths: vec![log.clone()],
+        purge_ack: false,
+        volume_confirmed: false,
+        guard_overridden: false,
+    };
+    let report = sweep::exec::del::remove_items(&ctx, &item, false, None).expect("truncate");
+    assert!(report.errors.is_empty());
+    assert_eq!(std::fs::metadata(&log).expect("after").ino(), before);
+    assert_eq!(std::fs::read(&log).expect("truncated").len(), 0);
+}
+
+#[test]
 fn history_reader_is_newest_first_and_skips_malformed_lines() {
     let temp = tempfile::tempdir().expect("state");
     let state_dir = temp.path();
