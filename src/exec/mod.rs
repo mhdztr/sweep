@@ -164,6 +164,7 @@ pub struct RunReport {
 
 pub mod del;
 pub mod sudo;
+pub mod sudo_plan;
 pub mod trash;
 
 fn run_user_journal(ctx: &Ctx, item: &PlanItem) -> ItemReport {
