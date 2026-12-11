@@ -20,7 +20,7 @@ pub fn run(_root: Root, tier: Option<TierArg>, json: bool) -> i32 {
     };
 
     let guards = crate::cli::clean::process_guards(&ctx);
-    let registry = rules::registry();
+    let registry = rules::registry_with_custom(&ctx.config.custom);
     let mut results = Vec::new();
     for rule in &registry {
         let detect = rule.detect(&ctx);

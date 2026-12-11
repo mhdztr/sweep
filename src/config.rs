@@ -24,6 +24,20 @@ pub struct Config {
     pub scan: ScanConfig,
     pub rules: RulesConfig,
     pub presets: PresetsConfig,
+    pub custom: Vec<CustomRuleConfig>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomRuleConfig {
+    pub id: String,
+    pub title: String,
+    pub paths: Vec<String>,
+    pub glob: String,
+    pub older_than_days: u32,
+    pub tier: String,
+    #[serde(default)]
+    pub sudo: bool,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -382,6 +396,7 @@ pub fn load_from(path: Option<&Path>) -> Result<Config, ConfigError> {
         path: path.to_path_buf(),
         message: parse_message(&text, &e),
     })?;
+    validate_custom_rules(path, &config.custom)?;
     match config.general.preset.as_str() {
         "safe" | "regular" | "full" => {
             validate_preset_rule_ids(path, &config)?;
@@ -417,6 +432,107 @@ pub fn load_from(path: Option<&Path>) -> Result<Config, ConfigError> {
             message: format!("invalid preset '{v}' (expected: safe, regular, full)"),
         }),
     }
+}
+
+fn validate_custom_rules(path: &Path, custom: &[CustomRuleConfig]) -> Result<(), ConfigError> {
+    let built_in_ids: std::collections::BTreeSet<_> = crate::rules::registry()
+        .iter()
+        .map(|rule| rule.id().to_string())
+        .collect();
+    let mut seen = std::collections::BTreeSet::new();
+    for rule in custom {
+        let valid_id = (3..=40).contains(&rule.id.len())
+            && rule
+                .id
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+            && rule.id.as_bytes()[0].is_ascii_lowercase()
+            && !rule.id.starts_with("tmp-")
+            && !rule.id.starts_with("pacman-");
+        let invalid = if !valid_id {
+            Some(format!("invalid custom rule id '{}'", rule.id))
+        } else if built_in_ids.contains(&rule.id) || !seen.insert(rule.id.clone()) {
+            Some(format!("duplicate custom rule id '{}'", rule.id))
+        } else if rule.title.trim().is_empty() {
+            Some(format!("custom rule '{}' has an empty title", rule.id))
+        } else if rule.paths.is_empty() {
+            Some(format!(
+                "custom rule '{}' requires at least one path",
+                rule.id
+            ))
+        } else if !matches!(rule.tier.as_str(), "safe" | "caution" | "destructive") {
+            Some(format!("custom rule '{}' has invalid tier", rule.id))
+        } else if glob::Pattern::new(&rule.glob).is_err() {
+            Some(format!("custom rule '{}' has an invalid glob", rule.id))
+        } else {
+            rule.paths.iter().find_map(|value| {
+                let home_relative = value.strip_prefix("~/");
+                let path = home_relative.map_or_else(
+                    || PathBuf::from(value),
+                    |relative| PathBuf::from("/home/custom").join(relative),
+                );
+                let forbidden = [Path::new("/etc"), Path::new("/usr"), Path::new("/boot")];
+                let protected_roots = [
+                    "Documents",
+                    "Pictures",
+                    "Videos",
+                    "Music",
+                    "Projects",
+                    "Desktop",
+                    "Downloads",
+                ];
+                let protected_home_relative = home_relative.is_some_and(|relative| {
+                    Path::new(relative)
+                        .components()
+                        .next()
+                        .and_then(|component| component.as_os_str().to_str())
+                        .is_some_and(|component| protected_roots.contains(&component))
+                });
+                let protected_absolute = forbidden
+                    .iter()
+                    .any(|root| path == *root || path.starts_with(root))
+                    || dirs::home_dir().is_some_and(|home| {
+                        path.strip_prefix(home).ok().is_some_and(|relative| {
+                            relative
+                                .components()
+                                .next()
+                                .and_then(|component| component.as_os_str().to_str())
+                                .is_some_and(|component| protected_roots.contains(&component))
+                        })
+                    });
+                let protected = protected_home_relative || protected_absolute;
+                let normalized = !path
+                    .components()
+                    .any(|component| component == std::path::Component::ParentDir);
+                let declared_absolute = home_relative.is_some() || Path::new(value).is_absolute();
+                let allowed_root = home_relative.is_some()
+                    || path.starts_with("/var/cache")
+                    || path.starts_with("/var/log");
+                let sudo_path_allowed =
+                    path.starts_with("/var/cache") || path.starts_with("/var/log");
+                if !normalized
+                    || !declared_absolute
+                    || !allowed_root
+                    || protected
+                    || (rule.sudo && (!Path::new(value).is_absolute() || !sudo_path_allowed))
+                {
+                    Some(format!(
+                        "custom rule '{}' has a protected or disallowed path",
+                        rule.id
+                    ))
+                } else {
+                    None
+                }
+            })
+        };
+        if let Some(message) = invalid {
+            return Err(ConfigError::Parse {
+                path: path.to_path_buf(),
+                message,
+            });
+        }
+    }
+    Ok(())
 }
 
 fn validate_rule_sections(path: &Path, document: &toml::Table) -> Result<(), ConfigError> {
@@ -506,7 +622,7 @@ fn validate_preset_sections(path: &Path, document: &toml::Table) -> Result<(), C
 }
 
 fn validate_preset_rule_ids(path: &Path, config: &Config) -> Result<(), ConfigError> {
-    let registry = crate::rules::registry();
+    let registry = crate::rules::registry_with_custom(&config.custom);
     let known_ids: Vec<_> = registry.iter().map(|rule| rule.id()).collect();
     for (preset, values) in [
         ("safe", &config.presets.safe),
@@ -628,6 +744,13 @@ pub fn default_path(home: &Path) -> Option<PathBuf> {
     default_path_in(home, std::env::var_os("SWEEP_HOME"))
 }
 
+pub fn resolved_path(home: &Path) -> PathBuf {
+    match std::env::var_os("SWEEP_CONFIG") {
+        Some(path) if !path.is_empty() => PathBuf::from(path),
+        _ => default_path(home).unwrap_or_else(|| home.join(".config/sweep/config.toml")),
+    }
+}
+
 /// Pure core of [`default_path`]: sandboxed (`SWEEP_HOME` non-empty) ⇒
 /// `{home}/.config/sweep/config.toml`; otherwise `dirs::config_dir()`.
 pub(crate) fn default_path_in(
@@ -674,6 +797,75 @@ mod tests {
         let c = load_from(Some(&p)).expect("parse");
         assert_eq!(c.general.keep_days, 7);
         assert_eq!(c.rules.user_cache.keep, vec!["pip", "npm"]);
+    }
+
+    #[test]
+    fn custom_rule_requires_valid_id_age_glob_and_safe_paths() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cases = [
+            (
+                "[[custom]]\nid = \"tmp-clean\"\ntitle = \"Custom\"\npaths = [\"~/Downloads\"]\nglob = \"*\"\nolder_than_days = 7\ntier = \"safe\"\n",
+                "invalid custom rule id",
+            ),
+            (
+                "[[custom]]\nid = \"my-clean\"\ntitle = \"Custom\"\npaths = [\"~/Downloads\"]\nglob = \"*\"\ntier = \"safe\"\n",
+                "older_than_days",
+            ),
+            (
+                "[[custom]]\nid = \"my-clean\"\ntitle = \"Custom\"\npaths = [\"~/Downloads\"]\nglob = \"[\"\nolder_than_days = 7\ntier = \"safe\"\n",
+                "invalid glob",
+            ),
+            (
+                "[[custom]]\nid = \"my-clean\"\ntitle = \"Custom\"\npaths = [\"/etc\"]\nglob = \"*\"\nolder_than_days = 7\ntier = \"safe\"\n",
+                "protected or disallowed path",
+            ),
+            (
+                "[[custom]]\nid = \"my-clean\"\ntitle = \"Custom\"\npaths = [\"~/Downloads\"]\nglob = \"*\"\nolder_than_days = 7\ntier = \"safe\"\nsudo = true\n",
+                "protected or disallowed path",
+            ),
+            (
+                "[[custom]]\nid = \"tmp-files\"\ntitle = \"Custom\"\npaths = [\"~/Downloads\"]\nglob = \"*\"\nolder_than_days = 7\ntier = \"safe\"\n",
+                "invalid custom rule id",
+            ),
+            (
+                "[[custom]]\nid = \"my-clean\"\ntitle = \"Custom\"\npaths = [\"~/Downloads/../Projects\"]\nglob = \"*\"\nolder_than_days = 7\ntier = \"safe\"\n",
+                "protected or disallowed path",
+            ),
+            (
+                "[[custom]]\nid = \"my-clean\"\ntitle = \"Custom\"\npaths = [\"~/Archives/isos\"]\nglob = \"*\"\nolder_than_days = 7\ntier = \"safe\"\nunknown = true\n",
+                "unknown field",
+            ),
+        ];
+        for (index, (toml, expected)) in cases.iter().enumerate() {
+            let path = write(&dir, &format!("bad-{index}.toml"), toml);
+            let error = load_from(Some(&path)).expect_err("invalid custom rule");
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+        let duplicate = write(
+            &dir,
+            "duplicate.toml",
+            "[[custom]]\nid = \"my-clean\"\ntitle = \"One\"\npaths = [\"~/Archives/isos\"]\nglob = \"*\"\nolder_than_days = 7\ntier = \"safe\"\n\n[[custom]]\nid = \"my-clean\"\ntitle = \"Two\"\npaths = [\"~/Archives/isos\"]\nglob = \"*\"\nolder_than_days = 7\ntier = \"safe\"\n",
+        );
+        assert!(
+            load_from(Some(&duplicate))
+                .expect_err("duplicate id")
+                .to_string()
+                .contains("duplicate custom rule id")
+        );
+    }
+
+    #[test]
+    fn parses_valid_custom_rule() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = write(
+            &dir,
+            "custom.toml",
+            "[[custom]]\nid = \"old-downloads\"\ntitle = \"Old downloads\"\npaths = [\"~/Archives/isos\"]\nglob = \"*.iso\"\nolder_than_days = 14\ntier = \"caution\"\n",
+        );
+        let config = load_from(Some(&path)).expect("valid custom rule");
+        assert_eq!(config.custom.len(), 1);
+        assert_eq!(config.custom[0].older_than_days, 14);
+        assert!(!config.custom[0].sudo);
     }
 
     #[test]

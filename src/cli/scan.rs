@@ -30,7 +30,7 @@ pub fn run(root: Root) -> i32 {
     let show_spinner = !ctx.flags.json && !ctx.flags.quiet && std::io::stderr().is_terminal();
     let (tx, rx) = mpsc::channel::<ScanEvent>();
     let spinner = crate::ui::progress::ScanSpinner::spawn(
-        crate::rules::registry().len(),
+        crate::rules::registry_with_custom(&ctx.config.custom).len(),
         rx,
         show_spinner,
         ctx.flags.unicode,

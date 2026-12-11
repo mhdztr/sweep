@@ -63,7 +63,7 @@ pub fn run(root: Root, only: &[String], exclude: &[String], no_prompt: bool) -> 
 
     // Validate `--only`/`--exclude` against the registry before scanning, so a
     // typo fails fast and never silently drops a category (CLI-UX section 2.2/section 5).
-    if let Some(unknown) = first_unknown_rule(only, exclude) {
+    if let Some(unknown) = first_unknown_rule(only, exclude, &ctx.config.custom) {
         eprintln!("error: unknown rule '{unknown}'");
         return 1;
     }
@@ -73,7 +73,7 @@ pub fn run(root: Root, only: &[String], exclude: &[String], no_prompt: bool) -> 
     let show_spinner = !ctx.flags.quiet && std::io::stderr().is_terminal();
     let (tx, rx) = mpsc::channel::<ScanEvent>();
     let spinner = crate::ui::progress::ScanSpinner::spawn(
-        crate::rules::scan_registry().len(),
+        crate::rules::scan_registry_with_custom(&ctx.config.custom).len(),
         rx,
         show_spinner,
         ctx.flags.unicode,
@@ -518,8 +518,12 @@ fn keep_rule(id: &str, only: &[String], exclude: &[String]) -> bool {
 /// The plan's M6 task adds an edit-distance suggestion to the error copy
 /// (ROADMAP.md:240); this slice prints the plain copy locked by the
 /// orchestrator: `error: unknown rule '<id>'`.
-fn first_unknown_rule<'a>(only: &'a [String], exclude: &'a [String]) -> Option<&'a str> {
-    let known: Vec<&str> = crate::rules::scan_registry()
+fn first_unknown_rule<'a>(
+    only: &'a [String],
+    exclude: &'a [String],
+    custom: &[crate::config::CustomRuleConfig],
+) -> Option<&'a str> {
+    let known: Vec<&str> = crate::rules::scan_registry_with_custom(custom)
         .iter()
         .map(|r| r.id())
         .collect();
@@ -627,11 +631,11 @@ mod tests {
     fn unknown_ids_are_found_in_either_list() {
         let bogus = vec!["bogus".to_string()];
         let none: Vec<String> = Vec::new();
-        assert_eq!(first_unknown_rule(&bogus, &none), Some("bogus"));
-        assert_eq!(first_unknown_rule(&none, &bogus), Some("bogus"));
+        assert_eq!(first_unknown_rule(&bogus, &none, &[]), Some("bogus"));
+        assert_eq!(first_unknown_rule(&none, &bogus, &[]), Some("bogus"));
 
         let known = vec!["tmp".to_string()];
-        assert_eq!(first_unknown_rule(&known, &none), None);
+        assert_eq!(first_unknown_rule(&known, &none, &[]), None);
     }
 
     #[test]

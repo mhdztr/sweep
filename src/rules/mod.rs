@@ -1,6 +1,7 @@
 //! Rule trait + tier model + the M1 rule registry. Spec: plan §2.9.
 
 use crate::ctx::Ctx;
+pub mod custom;
 use crate::scan::walker::{self, EntryInfo, EntryKind, Prune, SkipKind, WalkOptions};
 use crate::scan::{RuleScan, ScanError, ScanInfo, ScanService};
 use std::collections::BTreeMap;
@@ -174,8 +175,31 @@ pub fn registry() -> Vec<Box<dyn Rule>> {
     ]
 }
 
+pub fn registry_with_custom(configs: &[crate::config::CustomRuleConfig]) -> Vec<Box<dyn Rule>> {
+    let mut rules = registry();
+    rules.extend(
+        configs
+            .iter()
+            .cloned()
+            .map(|config| Box::new(custom::CustomRule::new(config)) as Box<dyn Rule>),
+    );
+    rules
+}
+
 pub fn scan_registry() -> Vec<Box<dyn Rule>> {
     let mut rules: Vec<_> = registry()
+        .into_iter()
+        .filter(|rule| !rule.report_only())
+        .collect();
+    rules.push(Box::new(snapshots::SnapshotsReportRule));
+    rules.push(Box::new(xdg_state::XdgStateCoredumpsRule));
+    rules
+}
+
+pub fn scan_registry_with_custom(
+    configs: &[crate::config::CustomRuleConfig],
+) -> Vec<Box<dyn Rule>> {
+    let mut rules: Vec<_> = registry_with_custom(configs)
         .into_iter()
         .filter(|rule| !rule.report_only())
         .collect();
