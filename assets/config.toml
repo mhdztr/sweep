@@ -1,0 +1,126 @@
+# sweep configuration. Command-line flags override environment, config, defaults.
+
+[general]
+preset = "regular"                 # safe | regular | full
+keep_days = 1
+trash_instead_of_delete = false
+color = "auto"                     # auto | always | never
+unicode = "auto"                   # auto | always | never
+history_keep_runs = 100
+scan_slow_after_ms = 2000
+
+[scan]
+exclude_paths = []
+follow_mounts = false
+
+[rules.tmp]
+enabled = true
+
+[rules.user-cache]
+enabled = true
+keep = []
+
+[rules.thumbnails]
+enabled = true
+
+[rules.trash]
+enabled = true
+
+[rules.journal-user]
+enabled = true
+max_size = "100M"
+
+[rules.browser-cache]
+enabled = true
+
+[rules.editor-cache]
+enabled = true
+
+[rules.tool-caches]
+enabled = true
+disable_tools = []
+
+[rules.app-caches]
+enabled = true
+extra_paths = []
+
+[rules.log-rotate]
+enabled = true
+
+[rules.xdg-state-junk]
+enabled = true
+
+[rules.pacman-cache]
+enabled = true
+keep_versions = 2
+
+[rules.journal-system]
+enabled = true
+max_size = "100M"
+
+[rules.aur-builds]
+enabled = true
+keep_days = 1
+
+[rules.orphans]
+enabled = true
+confirm_batch = 200
+exclude = []
+
+[rules.flatpak-unused]
+enabled = true
+
+[rules.docker]
+enabled = true
+
+[rules.podman]
+enabled = true
+
+[rules.dev-artifacts]
+enabled = true
+min_age_days = 30
+paths = ["node_modules", "target", ".venv", "__pycache__", ".pytest_cache", ".gradle"]
+
+[rules.steam-shader]
+enabled = true
+
+[rules.snapshots-report]
+enabled = true
+
+[rules.downloads]
+enabled = true
+keep_days = 0
+
+[rules.cache-deep]
+enabled = true
+
+[rules.tmp-full]
+enabled = true
+
+[rules.pkgcache-zero]
+enabled = true
+
+[rules.purge-logs]
+enabled = true
+
+[presets.safe]
+include = []
+exclude = []
+
+[presets.regular]
+include = []
+exclude = []
+
+[presets.full]
+include = []
+exclude = []
+
+# Custom rules are opt-in. Uncomment and edit to enable one.
+# [[custom]]
+# id = "old-iso-files"
+# title = "Old ISO images"
+# paths = ["~/Archives/isos"]
+# glob = "*.iso"
+# older_than_days = 90
+# tier = "caution"                 # safe | caution | destructive
+# sudo = false

@@ -62,7 +62,11 @@ sudo = false
 unknown `[rules.<id>]` sections and unknown keys within known rule sections are
 errors with a suggestion when a close match exists; `[custom]` is validated
 strictly (id regex `^[a-z0-9-]{3,40}$`, tier enum, ≥1 path, glob compiles,
-`older_than_days` required ≥ 0, reserved prefixes `tmp-`, `pacman-` rejected).
+`older_than_days` required ≥ 0, duplicate/built-in IDs and reserved prefixes
+`tmp-`, `pacman-` rejected, unknown custom keys refused). Roots must be `~/…`
+or an allowed system cache/log path; protected user-data directories, traversal,
+and symlink roots are refused. `sudo=true` is limited to absolute `/var/cache`
+or `/var/log` roots.
 `[rules.orphans].confirm_batch` must be a positive integer when set.
 `[presets.safe]`, `[presets.regular]`, and `[presets.full]` accept `include`
 and `exclude` arrays containing registered rule ids; unknown presets, keys, or
@@ -132,8 +136,10 @@ root path validation requires absolute expanded path outside `/etc,/usr,/boot`.
 | `sweep config path` | print the resolved path (`SWEEP_CONFIG` wins, else XDG config) |
 | `sweep config edit` | split `$EDITOR` on whitespace into argv (no shell) and exec; if unset, print the path |
 
-The template is `assets/config.toml`: every section above with commented
-defaults. A test feeds it through `Config::load_from` so it cannot drift.
+The template is `assets/config.toml`: every rule/config section with defaults
+and a commented custom-rule example. `sweep config init` writes it mode `0600`
+and refuses symlink targets; `--force` only replaces a regular file. A test
+feeds it through `Config::load_from` so it cannot drift.
 
 ### 11.3 Precedence matrix (must be tested)
 

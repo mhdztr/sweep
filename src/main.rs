@@ -5,7 +5,7 @@
 
 use clap::{CommandFactory, Parser};
 use std::io::Write as _;
-use sweep::cli::{Commands, ConfigCommand, Root, RulesCommand};
+use sweep::cli::{Commands, Root, RulesCommand};
 
 fn main() {
     let root = Root::parse();
@@ -44,15 +44,7 @@ fn dispatch(mut root: Root) -> i32 {
         Commands::Rules {
             command: RulesCommand::List { tier, json },
         } => sweep::cli::rules::run(root, tier, json),
-        Commands::Config {
-            command: ConfigCommand::Init { .. },
-        } => not_yet("config init", "M6: configuration"),
-        Commands::Config {
-            command: ConfigCommand::Path,
-        } => not_yet("config path", "M6: configuration"),
-        Commands::Config {
-            command: ConfigCommand::Edit,
-        } => not_yet("config edit", "M6: configuration"),
+        Commands::Config { command } => sweep::cli::config::run(root, command),
     }
 }
 

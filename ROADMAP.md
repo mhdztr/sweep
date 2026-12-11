@@ -279,8 +279,8 @@ Tasks:
 
 Tasks:
 
-- [ ] `rules/custom.rs`: `[[custom]]` TOML rules (validation per ARCHITECTURE §10/§T7)
-- [ ] `sweep config init|path|edit` (+`--force`), annotated template, CONFIG.md finalized
+- [x] `rules/custom.rs`: `[[custom]]` TOML rules (validation per ARCHITECTURE §10/§T7)
+- [x] `sweep config init|path|edit` (+`--force`), annotated template, CONFIG.md finalized
 - [ ] Full config surface: `[scan].exclude_paths`, `[presets]`, per-rule keys all honored;
       precedence tests (flag > env > config > default)
 - [ ] `sweep top` (dirs/files/depth/min-size/limit/path, mount-bounded, `--json`)
@@ -1357,7 +1357,7 @@ git commit -m "feat: run batched system pass"
 **Files:** `src/system/proc.rs`, `src/exec/del.rs`, `tests/m5_sudo.rs`.
 
 - [ ] Add `pub fn open_fds_under(proc_root: &Path, root: &Path) ->
-  io::Result<Vec<PathBuf>>` that reads `/proc/*/fd` symlinks and returns
+io::Result<Vec<PathBuf>>` that reads `/proc/*/fd` symlinks and returns
       targets under `root`.
 - [ ] Immediately before every unlink in `del`, re-check: prefix, never-touch,
       symlink ancestor, open-fd, and age gate. A file that became open after
@@ -1482,19 +1482,19 @@ The Ubuntu/Fedora VM/manual pass remains a maintainer item (§14).
 
 **Goal:** TOML rules, config management, honest JSON, `top`, and error copy.
 
-### M6-T1: Custom TOML rules
+### M6-T1: [x] Custom TOML rules
 
 **Files:** `src/rules/custom.rs`, `src/config.rs`, `src/rules/mod.rs`,
 `src/ctx.rs`, `tests/m6_custom.rs`.
 
-- [ ] **Step 1: Failing validation tests**
+- [x] **Step 1: Failing validation tests**
 
 Happy path: a valid `[[custom]]` appears in `registry_with_custom` and scans a
 fixture. Sad paths: bad id regex, reserved `tmp-`/`pacman-` prefix, missing
 `older_than_days`, bad glob, protected root (`~/Documents`, `/etc`, `/usr`,
 `/boot`), and a `sudo=true` root outside the allowlist.
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
 `CustomRuleConfig` in `src/config.rs`:
 
@@ -1522,19 +1522,19 @@ Add `registry_with_custom(&[CustomRuleConfig])` and
 `scan_registry_with_custom(...)`; keep `registry()`/`scan_registry()` as thin
 wrappers. Update `cli/scan.rs`, `cli/clean.rs`, `cli/rules.rs`, and tests.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```sh
 git add src/rules/custom.rs src/rules/mod.rs src/config.rs src/ctx.rs src/cli tests/m6_custom.rs
 git commit -m "feat: support custom toml rules"
 ```
 
-### M6-T2: Config commands and template
+### M6-T2: [x] Config commands and template
 
 **Files:** `src/cli/config.rs`, `src/main.rs`, `assets/config.toml`,
 `tests/m6_config.rs`, `docs/CONFIG.md`.
 
-- [ ] **Step 1: Tests**
+- [x] **Step 1: Tests**
 
 `config path` prints the resolved path; `init` writes the template with mode
 `0600` and refuses overwrite without `--force`; `init --force` overwrites;
@@ -1542,13 +1542,13 @@ git commit -m "feat: support custom toml rules"
 argv when set (fake editor records argv); the template parses through
 `Config::load_from`.
 
-- [ ] **Step 2: Implement**
+- [x] **Step 2: Implement**
 
 Add `assets/config.toml` (annotated, every section, commented defaults) and
 `src/cli/config.rs` with `init`, `path`, `edit`. `edit` splits `$EDITOR` on
 whitespace into argv (no shell). Dispatch from `main.rs`.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```sh
 git add src/cli/config.rs src/main.rs assets/config.toml tests/m6_config.rs docs/CONFIG.md
@@ -1640,7 +1640,7 @@ git commit -m "feat: complete json reports"
 - [ ] Measure before changing: run `sweep scan` three times on a fixture home
       and record wall time in the commit message.
 - [ ] Add only bounded memoization: a per-run `Mutex<HashMap<(PathBuf,
-  SystemTime), WalkStats>>` for identical roots; skip it when the key set
+SystemTime), WalkStats>>` for identical roots; skip it when the key set
       is empty. Do not add a persistent cache (v0.1 contract).
 - [ ] Add a `criterion` bench only if the dev-dependency cost is accepted;
       otherwise keep the measurement as a `#[ignore]` test and document it.
