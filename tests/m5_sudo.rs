@@ -25,6 +25,9 @@ fn tampered_plan_digest_is_rejected() {
     let temp = tempfile::tempdir().expect("state");
     let item = SudoItem {
         id: "pacman-cache".into(),
+        custom_rule: false,
+        tier: "caution".into(),
+        caution_confirmed: true,
         purge_typed: false,
         volume_confirmed: false,
         action: SudoAction::Command {

@@ -13,6 +13,10 @@ const MAX_ITEMS: usize = 64;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SudoItem {
     pub id: String,
+    #[serde(default)]
+    pub custom_rule: bool,
+    pub tier: String,
+    pub caution_confirmed: bool,
     pub purge_typed: bool,
     pub volume_confirmed: bool,
     pub action: SudoAction,
@@ -114,21 +118,29 @@ pub fn read_plan(path: &Path) -> Result<SudoPlan, String> {
     if metadata.mode() & 0o777 != 0o600 {
         return Err("plan mode must be 0600".into());
     }
-    if metadata.uid() != unsafe { libc::geteuid() } {
-        return Err("plan owner does not match current uid".into());
-    }
     let plan: SudoPlan =
         serde_json::from_slice(&fs::read(path).map_err(|error| error.to_string())?)
             .map_err(|error| format!("invalid plan schema: {error}"))?;
+    if metadata.uid() != invoking_uid() {
+        return Err("plan owner does not match invoking uid".into());
+    }
     Ok(plan)
 }
 
-pub fn validate_plan(plan: &SudoPlan, euid: u32, now_unix: u64) -> Result<(), String> {
+pub fn invoking_uid() -> u32 {
+    std::env::var("SUDO_UID")
+        .or_else(|_| std::env::var("PKEXEC_UID"))
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or_else(|| unsafe { libc::geteuid() })
+}
+
+pub fn validate_plan(plan: &SudoPlan, invoking_uid: u32, now_unix: u64) -> Result<(), String> {
     if plan.body.v != 1 {
         return Err("unsupported plan schema".into());
     }
-    if plan.body.uid != euid {
-        return Err("plan uid does not match current uid".into());
+    if plan.body.uid != invoking_uid {
+        return Err("plan uid does not match invoking uid".into());
     }
     if now_unix < plan.body.created_unix
         || now_unix.saturating_sub(plan.body.created_unix) > PLAN_TTL_SECONDS
@@ -144,10 +156,19 @@ pub fn validate_plan(plan: &SudoPlan, euid: u32, now_unix: u64) -> Result<(), St
     }
 
     for item in &plan.body.items {
-        if !known_rule_id(&item.id) {
+        if !(item.custom_rule || known_rule_id(&item.id)) {
             return Err(format!("unknown system rule id: {}", item.id));
         }
-        validate_action(&item.action)?;
+        if item.custom_rule
+            && !(item.id.len() >= 3
+                && item
+                    .id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'))
+        {
+            return Err(format!("invalid custom system rule id: {}", item.id));
+        }
+        validate_item(item)?;
     }
     Ok(())
 }
@@ -169,35 +190,173 @@ fn known_rule_id(id: &str) -> bool {
     )
 }
 
-fn validate_action(action: &SudoAction) -> Result<(), String> {
+fn validate_item(item: &SudoItem) -> Result<(), String> {
+    if item.custom_rule {
+        if !matches!(
+            item.action,
+            SudoAction::DeletePaths(_) | SudoAction::TruncatePaths(_)
+        ) {
+            return Err("custom sudo rules may only delete or truncate paths".into());
+        }
+        if item.tier == "destructive" && !item.purge_typed {
+            return Err("custom destructive rule requires PURGE confirmation".into());
+        }
+        return validate_action(&item.id, true, &item.action);
+    }
+
+    let expected_tier =
+        expected_tier(&item.id).ok_or_else(|| format!("unknown system rule id: {}", item.id))?;
+    if item.tier != expected_tier {
+        return Err(format!("tier mismatch for system rule {}", item.id));
+    }
+    if expected_tier == "caution" && !item.caution_confirmed {
+        return Err(format!("{} requires caution confirmation", item.id));
+    }
+    if expected_tier == "destructive" && !item.purge_typed {
+        return Err(format!("{} requires PURGE confirmation", item.id));
+    }
+    if item.id == "docker" && contains_docker_volume_action(&item.action) && !item.volume_confirmed
+    {
+        return Err("docker volume action requires volume confirmation".into());
+    }
+    validate_action(&item.id, false, &item.action)
+}
+
+fn expected_tier(id: &str) -> Option<&'static str> {
+    match id {
+        "pkgcache-zero" | "purge-logs" => Some("destructive"),
+        "pacman-cache" | "journal-system" | "orphans" | "flatpak-unused" | "docker" | "podman"
+        | "apt-cache-clean" | "dnf-cache-clean" | "zypper-cache-clean" => Some("caution"),
+        _ => None,
+    }
+}
+
+fn contains_docker_volume_action(action: &SudoAction) -> bool {
+    match action {
+        SudoAction::Command { program, args, .. } => {
+            program == "docker" && args.len() >= 2 && args[0] == "volume" && args[1] == "prune"
+        }
+        SudoAction::Composite(actions) => actions.iter().any(contains_docker_volume_action),
+        _ => false,
+    }
+}
+
+fn validate_action(rule_id: &str, custom_rule: bool, action: &SudoAction) -> Result<(), String> {
     match action {
         SudoAction::DeletePaths(paths) | SudoAction::TruncatePaths(paths) => {
             for path in paths {
-                validate_path(path)?;
+                validate_path(rule_id, custom_rule, path)?;
             }
         }
         SudoAction::Command {
             program,
-            args: _,
+            args,
             measure,
         } => {
-            if program.is_empty() {
-                return Err("empty system command".into());
+            if !allowed_command(rule_id, custom_rule, program, args) {
+                return Err(format!("command not allowed for system rule {rule_id}"));
             }
             for path in measure {
-                validate_path(path)?;
+                validate_path(rule_id, custom_rule, path)?;
             }
         }
         SudoAction::Composite(actions) => {
             for action in actions {
-                validate_action(action)?;
+                validate_action(rule_id, custom_rule, action)?;
             }
         }
     }
     Ok(())
 }
 
-fn validate_path(path: &Path) -> Result<(), String> {
+fn allowed_command(
+    rule_id: &str,
+    custom_rule: bool,
+    program: &str,
+    args: &[std::ffi::OsString],
+) -> bool {
+    if custom_rule {
+        return false;
+    }
+    let args: Vec<_> = args.iter().map(|arg| arg.to_string_lossy()).collect();
+    let exact = |name: &str, expected: &[&str]| {
+        program == name
+            && args
+                .iter()
+                .map(|arg| arg.as_ref())
+                .eq(expected.iter().copied())
+    };
+    match rule_id {
+        "pacman-cache" => {
+            program == "paccache"
+                && args.len() == 3
+                && args[0].starts_with("-rk")
+                && args[0][3..].bytes().all(|byte| byte.is_ascii_digit())
+                && args[1] == "--cachedir"
+                && args[2].starts_with("/var/cache/pacman/pkg")
+        }
+        "journal-system" | "purge-logs" => {
+            program == "journalctl"
+                && args.len() == 1
+                && (args[0] == "--vacuum-size=0"
+                    || (rule_id == "journal-system"
+                        && args[0]
+                            .strip_prefix("--vacuum-size=")
+                            .and_then(crate::rules::parse_human_size)
+                            .is_some()))
+        }
+        "orphans" => {
+            program == "pacman"
+                && args.len() >= 3
+                && args[0] == "-Rns"
+                && args[1] == "--noconfirm"
+                && args[2] == "--"
+                && args[3..].iter().all(|name| {
+                    !name.is_empty()
+                        && name.bytes().all(|byte| {
+                            byte.is_ascii_alphanumeric()
+                                || matches!(byte, b'@' | b'+' | b'_' | b'.' | b'-')
+                        })
+                })
+        }
+        "pkgcache-zero" => {
+            (program == "paccache"
+                && args.len() == 3
+                && args[0] == "-rk0"
+                && args[1] == "--cachedir"
+                && args[2].starts_with("/var/cache/pacman/pkg"))
+                || exact("pacman", &["-Scc", "--noconfirm"])
+        }
+        "flatpak-unused" => exact("flatpak", &["uninstall", "--system", "--unused", "-y"]),
+        "docker" => {
+            program == "docker"
+                && args.len() >= 3
+                && matches!(
+                    args[0].as_ref(),
+                    "image" | "builder" | "container" | "volume"
+                )
+                && args[1] == "prune"
+                && args[2..]
+                    .iter()
+                    .all(|arg| matches!(arg.as_ref(), "-f" | "-af"))
+        }
+        "podman" => {
+            program == "podman"
+                && args.len() >= 3
+                && matches!(args[0].as_ref(), "image" | "builder" | "container")
+                && args[1] == "prune"
+                && args[2..]
+                    .iter()
+                    .all(|arg| matches!(arg.as_ref(), "-f" | "-af"))
+        }
+        "apt-cache-clean" => exact("apt", &["clean"]) || exact("apt", &["autoclean"]),
+        "dnf-cache-clean" => exact("dnf", &["clean", "all"]),
+        "zypper-cache-clean" => exact("zypper", &["clean", "--all"]),
+        _ => false,
+    }
+}
+
+fn validate_path(rule_id: &str, custom_rule: bool, path: &Path) -> Result<(), String> {
     if !path.is_absolute() {
         return Err(format!("relative path in plan: {}", path.display()));
     }
@@ -207,15 +366,35 @@ fn validate_path(path: &Path) -> Result<(), String> {
     {
         return Err(format!("parent component in plan: {}", path.display()));
     }
-    let allowed = path.starts_with("/var/cache/pacman/pkg")
-        || path.starts_with("/var/log")
-        || path.starts_with("/var/lib/pacman")
-        || path.starts_with("/var/lib/flatpak")
-        || path.starts_with("/var/run/log/journal")
-        || path.starts_with("/run/log/journal")
-        || path.starts_with("/var/log/journal");
+    let allowed_roots: &[&str] = match rule_id {
+        "pacman-cache" | "pkgcache-zero" | "orphans" => {
+            &["/var/cache/pacman/pkg", "/var/lib/pacman"]
+        }
+        "journal-system" | "purge-logs" => {
+            &["/var/log", "/run/log/journal", "/var/run/log/journal"]
+        }
+        "flatpak-unused" => &["/var/lib/flatpak"],
+        "apt-cache-clean" => &["/var/cache/apt"],
+        "dnf-cache-clean" => &["/var/cache/dnf"],
+        "zypper-cache-clean" => &["/var/cache/zypp"],
+        _ => &[],
+    };
+    let allowed = if custom_rule {
+        path.starts_with("/var/cache") || path.starts_with("/var/log")
+    } else {
+        allowed_roots.iter().any(|root| path.starts_with(root))
+    };
     if !allowed {
         return Err(format!("path outside system allowlist: {}", path.display()));
+    }
+    let mut current = PathBuf::new();
+    for component in path.components() {
+        current.push(component.as_os_str());
+        if std::fs::symlink_metadata(&current)
+            .is_ok_and(|metadata| metadata.file_type().is_symlink())
+        {
+            return Err(format!("symlink in system path: {}", path.display()));
+        }
     }
     Ok(())
 }
@@ -244,6 +423,9 @@ mod tests {
         let first = body(Vec::new());
         let second = body(vec![SudoItem {
             id: "pacman-cache".into(),
+            custom_rule: false,
+            tier: "caution".into(),
+            caution_confirmed: true,
             purge_typed: false,
             volume_confirmed: false,
             action: SudoAction::Command {
@@ -267,6 +449,9 @@ mod tests {
     fn child_rejects_path_outside_allowlist() {
         let mut plan = body(vec![SudoItem {
             id: "pkgcache-zero".into(),
+            custom_rule: false,
+            tier: "destructive".into(),
+            caution_confirmed: false,
             purge_typed: true,
             volume_confirmed: false,
             action: SudoAction::DeletePaths(vec![PathBuf::from("/etc/passwd")]),
@@ -274,6 +459,80 @@ mod tests {
         let body_json = serde_json::to_vec(&plan.body).expect("body json");
         plan.digest = digest(&body_json);
         assert!(validate_plan(&plan, 1000, 100).is_err());
+    }
+
+    #[test]
+    fn child_rejects_unapproved_command_for_system_rule() {
+        let mut plan = body(vec![SudoItem {
+            id: "pacman-cache".into(),
+            custom_rule: false,
+            tier: "caution".into(),
+            caution_confirmed: true,
+            purge_typed: false,
+            volume_confirmed: false,
+            action: SudoAction::Command {
+                program: "sh".into(),
+                args: vec!["-c".into(), "touch /tmp/pwned".into()],
+                measure: Vec::new(),
+            },
+        }]);
+        let bytes = serde_json::to_vec(&plan.body).expect("body json");
+        plan.digest = digest(&bytes);
+        assert!(
+            validate_plan(&plan, 1000, 100)
+                .expect_err("shell command must be rejected")
+                .contains("command not allowed")
+        );
+    }
+
+    #[test]
+    fn child_requires_purge_ack_for_destructive_system_rule() {
+        let mut plan = body(vec![SudoItem {
+            id: "pkgcache-zero".into(),
+            custom_rule: false,
+            tier: "destructive".into(),
+            caution_confirmed: false,
+            purge_typed: false,
+            volume_confirmed: false,
+            action: SudoAction::Command {
+                program: "pacman".into(),
+                args: vec!["-Scc".into(), "--noconfirm".into()],
+                measure: vec![PathBuf::from("/var/cache/pacman/pkg")],
+            },
+        }]);
+        let bytes = serde_json::to_vec(&plan.body).expect("body json");
+        plan.digest = digest(&bytes);
+        assert!(
+            validate_plan(&plan, 1000, 100)
+                .expect_err("missing PURGE ack must be rejected")
+                .contains("PURGE")
+        );
+    }
+
+    #[test]
+    fn custom_system_paths_are_limited_to_cache_and_log_roots() {
+        let allowed = body(vec![SudoItem {
+            id: "custom-archive".into(),
+            custom_rule: true,
+            tier: "caution".into(),
+            caution_confirmed: true,
+            purge_typed: false,
+            volume_confirmed: false,
+            action: SudoAction::DeletePaths(vec![PathBuf::from("/var/cache/custom/item")]),
+        }]);
+        assert!(validate_plan(&allowed, 1000, 100).is_ok());
+
+        let mut forbidden = body(vec![SudoItem {
+            id: "custom-archive".into(),
+            custom_rule: true,
+            tier: "caution".into(),
+            caution_confirmed: true,
+            purge_typed: false,
+            volume_confirmed: false,
+            action: SudoAction::DeletePaths(vec![PathBuf::from("/etc/passwd")]),
+        }]);
+        forbidden.digest = digest(&serde_json::to_vec(&forbidden.body).expect("body json"));
+        assert!(validate_plan(&forbidden, 1000, 100).is_err());
     }
 
     #[test]

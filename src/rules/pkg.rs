@@ -42,7 +42,11 @@ pub fn journal_system_command(max_size: &str, paths: &[PathBuf]) -> CommandSpec 
 }
 
 pub fn orphan_command(packages: Vec<String>) -> CleanAction {
-    let mut args = vec![OsString::from("-Rns"), OsString::from("--noconfirm")];
+    let mut args = vec![
+        OsString::from("-Rns"),
+        OsString::from("--noconfirm"),
+        OsString::from("--"),
+    ];
     args.extend(packages.into_iter().map(OsString::from));
     CleanAction::Sudo(Box::new(CleanAction::Command(CommandSpec {
         program: "pacman".into(),

@@ -47,7 +47,7 @@ fn orphan_command_batches_all_packages_in_one_argv() {
         panic!("orphan sudo action must be a command")
     };
     assert_eq!(spec.program, "pacman");
-    assert_eq!(spec.args, ["-Rns", "--noconfirm", "aaa", "bbb"]);
+    assert_eq!(spec.args, ["-Rns", "--noconfirm", "--", "aaa", "bbb"]);
 }
 
 #[test]

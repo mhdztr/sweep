@@ -13,12 +13,12 @@ pub fn run(path: &Path) -> i32 {
             return 3;
         }
     };
-    let euid = unsafe { libc::geteuid() };
+    let invoking_uid = sudo_plan::invoking_uid();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs())
         .unwrap_or(0);
-    if let Err(reason) = sudo_plan::validate_plan(&plan, euid, now) {
+    if let Err(reason) = sudo_plan::validate_plan(&plan, invoking_uid, now) {
         eprintln!("system pass refused: {reason}");
         print_failure(&reason);
         return 3;

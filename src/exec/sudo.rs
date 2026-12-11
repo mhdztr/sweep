@@ -100,6 +100,9 @@ pub fn run_system_pass(ctx: &Ctx, plan: &Plan) -> SudoPassReport {
             let ack = plan.gate_ack.get(item.id);
             SudoItem {
                 id: item.id.to_string(),
+                custom_rule: ctx.config.custom.iter().any(|rule| rule.id == item.id),
+                tier: item.tier.as_str().to_string(),
+                caution_confirmed: ack.is_some_and(|ack| ack.caution_confirmed),
                 purge_typed: ack.is_some_and(|ack| ack.purge_typed),
                 volume_confirmed: ack.is_some_and(|ack| ack.volume_confirmed),
                 action: convert_action(&item.action),
@@ -276,7 +279,11 @@ pub fn execute_sudo_plan(plan: &SudoPlan) -> Vec<SudoJsonItem> {
 
 fn execute_sudo_action(item: &SudoItem) -> ItemReport {
     let mut report = ItemReport {
-        id: leaked_id(&item.id),
+        id: if item.custom_rule {
+            Box::leak(item.id.clone().into_boxed_str())
+        } else {
+            leaked_id(&item.id)
+        },
         freed: 0,
         removed: 0,
         staged: 0,
@@ -368,6 +375,6 @@ fn leaked_id(id: &str) -> &'static str {
         "apt-cache-clean" => "apt-cache-clean",
         "dnf-cache-clean" => "dnf-cache-clean",
         "zypper-cache-clean" => "zypper-cache-clean",
-        _ => "unknown",
+        _ => Box::leak(id.to_string().into_boxed_str()),
     }
 }
