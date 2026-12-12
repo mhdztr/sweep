@@ -31,6 +31,7 @@ fn dispatch(mut root: Root) -> i32 {
         }
 
         Commands::InternalSystemPass { path } => sweep::cli::internal::run(&path),
+        Commands::InternalManPage { path } => write_man_page(&path),
 
         Commands::Scan => sweep::cli::scan::run(root),
         Commands::Clean {
@@ -53,4 +54,25 @@ fn dispatch(mut root: Root) -> i32 {
         } => sweep::cli::rules::run(root, tier, json),
         Commands::Config { command } => sweep::cli::config::run(root, command),
     }
+}
+
+fn write_man_page(path: &std::path::Path) -> i32 {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        && let Err(error) = std::fs::create_dir_all(parent)
+    {
+        eprintln!("error: cannot write man page {}: {error}", path.display());
+        return 1;
+    }
+    let mut buf = Vec::new();
+    if let Err(error) = clap_mangen::Man::new(Root::command()).render(&mut buf) {
+        eprintln!("error: cannot write man page {}: {error}", path.display());
+        return 1;
+    }
+    if let Err(error) = std::fs::write(path, buf) {
+        eprintln!("error: cannot write man page {}: {error}", path.display());
+        return 1;
+    }
+    0
 }

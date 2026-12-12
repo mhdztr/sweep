@@ -160,6 +160,13 @@ pub enum Commands {
         #[arg(value_name = "PLAN_PATH")]
         path: PathBuf,
     },
+
+    /// (internal) render the man page for packaging
+    #[command(name = "internal-man-page", hide = true)]
+    InternalManPage {
+        #[arg(value_name = "PATH")]
+        path: PathBuf,
+    },
 }
 
 #[derive(Debug, Subcommand)]

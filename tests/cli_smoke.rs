@@ -160,6 +160,30 @@ fn hidden_internal_pass_flag_is_hidden_but_parses() {
 }
 
 #[test]
+fn hidden_internal_man_page_renders_troff_and_stays_hidden() {
+    let help = String::from_utf8(
+        sweep()
+            .arg("--help")
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone(),
+    )
+    .expect("utf8");
+    assert!(!help.contains("internal-man-page"), "must stay hidden");
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let man_path = dir.path().join("man/sweep.1");
+    sweep()
+        .args(["internal-man-page", man_path.to_str().expect("utf8 path")])
+        .assert()
+        .success();
+    let contents = std::fs::read_to_string(&man_path).expect("man page written");
+    assert!(contents.contains(".TH sweep 1"), "troff header missing");
+}
+
+#[test]
 fn destructive_bypass_flag_parses_and_is_hidden() {
     let help = String::from_utf8(
         sweep()
