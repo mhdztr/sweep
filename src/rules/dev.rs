@@ -237,21 +237,14 @@ fn collect_tree(root: &Path, root_dev: u64, ctx: &Ctx, excluded: &[PathBuf]) -> 
 }
 
 fn expanded_excludes(ctx: &Ctx) -> Vec<PathBuf> {
-    ctx.config
-        .scan
-        .exclude_paths
-        .iter()
-        .filter_map(|path| {
-            if path == "~" {
-                Some(ctx.home.clone())
-            } else if let Some(relative) = path.strip_prefix("~/") {
-                Some(ctx.home.join(relative))
-            } else {
-                let path = PathBuf::from(path);
-                path.is_absolute().then_some(path)
-            }
-        })
-        .collect()
+    if !ctx.scan_excludes.is_empty() {
+        ctx.scan_excludes.clone()
+    } else if !ctx.config.scan.exclude_paths.is_empty() {
+        crate::config::resolve_scan_excludes(&ctx.home, &ctx.config.scan.exclude_paths)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    }
 }
 
 fn should_skip_directory(ctx: &Ctx, path: &Path, excluded: &[PathBuf]) -> bool {
@@ -321,6 +314,9 @@ mod tests {
             ),
             now,
             capture_candidates: true,
+            exclude_paths: Vec::new(),
+            follow_mounts: false,
+            walk_cache: Default::default(),
         }
     }
 
@@ -395,6 +391,7 @@ mod tests {
             age(&path, old);
         }
         age(&home.join("work/sweep/target"), old);
+        age(&home.join("excluded/target"), old);
         let mut ctx = Ctx::for_test(home.to_path_buf());
         ctx.project_root = Some(home.join("work/sweep"));
         ctx.config.rules.dev_artifacts.paths = vec!["target".into()];

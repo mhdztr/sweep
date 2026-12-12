@@ -586,7 +586,7 @@ fn parse_flatpak_dry_run(output: &str) -> (Vec<String>, u64) {
 }
 
 macro_rules! distro_cache_rule {
-    ($name:ident, $id:literal, $title:literal, $category:literal, $location:literal, $command:literal, $family:path, $args:expr) => {
+    ($name:ident, $id:literal, $title:literal, $category:literal, $location:literal, $command:literal, $family:path, $cfg_field:ident, $args:expr) => {
         pub struct $name;
         impl Rule for $name {
             fn id(&self) -> &'static str {
@@ -608,6 +608,9 @@ macro_rules! distro_cache_rule {
                 true
             }
             fn detect(&self, ctx: &Ctx) -> Detect {
+                if !ctx.config.rules.$cfg_field.enabled {
+                    return not_applicable("disabled in config");
+                }
                 if ctx.system.family != $family {
                     return not_applicable("distribution family not detected");
                 }
@@ -637,6 +640,7 @@ distro_cache_rule!(
     "/var/cache/apt",
     "apt",
     crate::system::DistroFamily::Debian,
+    apt_cache_clean,
     &["clean"]
 );
 distro_cache_rule!(
@@ -647,6 +651,7 @@ distro_cache_rule!(
     "/var/cache/dnf",
     "dnf",
     crate::system::DistroFamily::Fedora,
+    dnf_cache_clean,
     &["clean", "all"]
 );
 distro_cache_rule!(
@@ -657,6 +662,7 @@ distro_cache_rule!(
     "/var/cache/zypp",
     "zypper",
     crate::system::DistroFamily::Suse,
+    zypper_cache_clean,
     &["clean", "--all"]
 );
 

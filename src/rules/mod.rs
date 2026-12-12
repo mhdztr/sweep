@@ -208,6 +208,17 @@ pub fn scan_registry_with_custom(
     rules
 }
 
+/// Closest built-in rule id within Levenshtein threshold 3 (or unique prefix).
+pub fn closest_rule(input: &str) -> Option<&'static str> {
+    let candidates: Vec<&'static str> = scan_registry().into_iter().map(|rule| rule.id()).collect();
+    crate::config::closest_match(input, &candidates)
+}
+
+/// Closest rule id from an explicit slice (e.g. built-in + custom rules).
+pub fn closest_rule_in<'a>(input: &str, candidates: &[&'a str]) -> Option<&'a str> {
+    crate::config::closest_match(input, candidates)
+}
+
 /// "~/…" when under home, else absolute. Used by Rule::location + table.
 pub fn display_path(home: &Path, p: &Path) -> String {
     match p.strip_prefix(home) {
@@ -337,6 +348,14 @@ pub(crate) fn scan_targets(
     let mut total = walker::WalkStats::default();
     let mut errors = Vec::new();
     for root in roots {
+        if svc
+            .exclude_paths
+            .iter()
+            .any(|excluded| root == *excluded || root.starts_with(excluded))
+        {
+            bump(&mut total.skipped, SkipKind::Excluded);
+            continue;
+        }
         if has_symlink_ancestor(&root) {
             bump(&mut total.skipped, SkipKind::Protected);
             continue;
@@ -354,6 +373,8 @@ pub(crate) fn scan_targets(
             let opts = WalkOptions {
                 max_samples: 20,
                 capture_candidates: svc.capture_candidates,
+                exclude_paths: svc.exclude_paths.clone(),
+                follow_mounts: svc.follow_mounts,
                 cancel: svc.cancel.clone(),
                 progress: svc.events.clone(),
                 prune: prune.clone(),
@@ -362,7 +383,7 @@ pub(crate) fn scan_targets(
                 root_dev: None,
                 pool: svc.pool.clone(),
             };
-            match walker::walk(&root, &opts) {
+            match svc.walk_cached(&root, &opts) {
                 Ok(stats) => total.merge(stats),
                 Err(ScanError::Missing(_)) => {}
                 Err(error) => errors.push(error.to_string()),

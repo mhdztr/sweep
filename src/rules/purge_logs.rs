@@ -50,6 +50,11 @@ impl Rule for PurgeLogsRule {
         true
     }
     fn detect(&self, ctx: &Ctx) -> Detect {
+        if !ctx.config.rules.purge_logs.enabled {
+            return Detect::NotApplicable {
+                reason: "disabled in config".into(),
+            };
+        }
         if ctx.var_log_root.is_dir() {
             Detect::Ready
         } else {

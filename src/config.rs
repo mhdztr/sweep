@@ -78,6 +78,69 @@ pub struct ScanConfig {
     pub follow_mounts: bool,
 }
 
+pub fn resolve_scan_excludes(home: &Path, values: &[String]) -> Result<Vec<PathBuf>, String> {
+    let home = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    let protected = [
+        "Documents",
+        "Pictures",
+        "Videos",
+        "Music",
+        "Projects",
+        "Desktop",
+        "Downloads",
+    ];
+    let mut resolved = Vec::new();
+    for value in values {
+        let candidate = if value == "~" {
+            home.clone()
+        } else if let Some(relative) = value.strip_prefix("~/") {
+            home.join(relative)
+        } else if Path::new(value).is_absolute() {
+            PathBuf::from(value)
+        } else {
+            return Err(format!(
+                "scan exclusion must be absolute or ~/relative: {value}"
+            ));
+        };
+        if candidate == home
+            || candidate
+                .components()
+                .any(|component| component == std::path::Component::ParentDir)
+        {
+            return Err(format!("invalid scan exclusion path: {value}"));
+        }
+        let relative = candidate
+            .strip_prefix(&home)
+            .map_err(|_| format!("scan exclusion is outside home: {value}"))?;
+        let first = relative
+            .components()
+            .next()
+            .and_then(|component| component.as_os_str().to_str())
+            .unwrap_or_default();
+        if protected.contains(&first) {
+            return Err(format!("scan exclusion targets protected data: {value}"));
+        }
+
+        let mut current = PathBuf::new();
+        for component in candidate.components() {
+            current.push(component.as_os_str());
+            if std::fs::symlink_metadata(&current)
+                .is_ok_and(|metadata| metadata.file_type().is_symlink())
+            {
+                return Err(format!("scan exclusion contains a symlink: {value}"));
+            }
+        }
+        let canonical = std::fs::canonicalize(&candidate).unwrap_or(candidate);
+        if !canonical.starts_with(&home) || canonical == home {
+            return Err(format!("scan exclusion is outside home: {value}"));
+        }
+        if !resolved.contains(&canonical) {
+            resolved.push(canonical);
+        }
+    }
+    Ok(resolved)
+}
+
 #[derive(Debug, Clone, serde::Deserialize, Default)]
 #[serde(default)]
 pub struct RulesConfig {
@@ -113,6 +176,12 @@ pub struct RulesConfig {
     pub orphans: OrphansConfig,
     #[serde(rename = "flatpak-unused")]
     pub flatpak_unused: RuleToggle,
+    #[serde(rename = "apt-cache-clean")]
+    pub apt_cache_clean: RuleToggle,
+    #[serde(rename = "dnf-cache-clean")]
+    pub dnf_cache_clean: RuleToggle,
+    #[serde(rename = "zypper-cache-clean")]
+    pub zypper_cache_clean: RuleToggle,
     #[serde(rename = "docker")]
     pub docker: RuleToggle,
     #[serde(rename = "podman")]
@@ -399,6 +468,30 @@ pub fn load_from(path: Option<&Path>) -> Result<Config, ConfigError> {
     validate_custom_rules(path, &config.custom)?;
     match config.general.preset.as_str() {
         "safe" | "regular" | "full" => {
+            if !matches!(
+                config.general.color.as_str(),
+                "" | "auto" | "always" | "never"
+            ) {
+                return Err(ConfigError::Parse {
+                    path: path.to_path_buf(),
+                    message: format!(
+                        "invalid [general].color '{}' (expected: auto, always, never)",
+                        config.general.color
+                    ),
+                });
+            }
+            if !matches!(
+                config.general.unicode.as_str(),
+                "" | "auto" | "always" | "never"
+            ) {
+                return Err(ConfigError::Parse {
+                    path: path.to_path_buf(),
+                    message: format!(
+                        "invalid [general].unicode '{}' (expected: auto, always, never)",
+                        config.general.unicode
+                    ),
+                });
+            }
             validate_preset_rule_ids(path, &config)?;
             if !crate::rules::journal_user::validate_max_size(&config.rules.journal_user.max_size) {
                 return Err(ConfigError::Parse {
@@ -461,7 +554,10 @@ fn validate_custom_rules(path: &Path, custom: &[CustomRuleConfig]) -> Result<(),
                 rule.id
             ))
         } else if !matches!(rule.tier.as_str(), "safe" | "caution" | "destructive") {
-            Some(format!("custom rule '{}' has invalid tier", rule.id))
+            Some(format!(
+                "invalid tier '{}' (expected safe/caution/destructive)",
+                rule.tier
+            ))
         } else if glob::Pattern::new(&rule.glob).is_err() {
             Some(format!("custom rule '{}' has an invalid glob", rule.id))
         } else {
@@ -551,9 +647,11 @@ fn validate_rule_sections(path: &Path, document: &toml::Table) -> Result<(), Con
                 path: path.to_path_buf(),
                 message: match suggestion {
                     Some(candidate) => {
-                        format!("unknown [rules] section '{rule}'; did you mean '{candidate}'?")
+                        format!(
+                            "unknown rule section [rules.{rule}]; did you mean [rules.{candidate}]?"
+                        )
                     }
-                    None => format!("unknown [rules] section '{rule}'"),
+                    None => format!("unknown rule section [rules.{rule}]"),
                 },
             });
         };
@@ -676,19 +774,34 @@ fn rule_fields(rule: &str) -> Option<&'static [&'static str]> {
         "dev-artifacts" => DEV_ARTIFACTS,
         "downloads" => DOWNLOADS,
         "tmp" | "thumbnails" | "trash" | "browser-cache" | "editor-cache" | "log-rotate"
-        | "xdg-state-junk" | "flatpak-unused" | "docker" | "podman" | "steam-shader"
-        | "snapshots-report" | "cache-deep" | "tmp-full" | "pkgcache-zero" | "purge-logs" => TOGGLE,
+        | "xdg-state-junk" | "flatpak-unused" | "apt-cache-clean" | "dnf-cache-clean"
+        | "zypper-cache-clean" | "docker" | "podman" | "steam-shader" | "snapshots-report"
+        | "cache-deep" | "tmp-full" | "pkgcache-zero" | "purge-logs" => TOGGLE,
         _ => return None,
     })
 }
 
-fn closest_match<'a>(input: &str, candidates: &'a [&str]) -> Option<&'a str> {
-    let (candidate, distance) = candidates
+pub fn closest_match<'a>(input: &str, candidates: &[&'a str]) -> Option<&'a str> {
+    let threshold = 3.min(input.chars().count().saturating_sub(1).max(1));
+    let best = candidates
         .iter()
         .map(|candidate| (*candidate, edit_distance(input, candidate)))
-        .min_by_key(|(_, distance)| *distance)?;
-    let threshold = (input.chars().count() / 3).max(2);
-    (distance <= threshold).then_some(candidate)
+        .min_by_key(|(_, distance)| *distance);
+    if let Some((candidate, distance)) = best
+        && distance <= 1
+    {
+        return Some(candidate);
+    }
+    if input.chars().count() >= 3
+        && let Some(prefix) = candidates
+            .iter()
+            .copied()
+            .filter(|candidate| candidate.starts_with(input))
+            .min_by_key(|candidate| candidate.len())
+    {
+        return Some(prefix);
+    }
+    best.and_then(|(candidate, distance)| (distance <= threshold).then_some(candidate))
 }
 
 fn edit_distance(left: &str, right: &str) -> usize {
@@ -869,6 +982,23 @@ mod tests {
     }
 
     #[test]
+    fn scan_exclusions_are_canonicalized_under_home_only() {
+        let home = tempfile::tempdir().expect("home");
+        let excluded = home.path().join("work/cache");
+        std::fs::create_dir_all(&excluded).expect("exclude dir");
+        let resolved =
+            resolve_scan_excludes(home.path(), &["~/work/cache".into()]).expect("valid exclude");
+        assert_eq!(
+            resolved,
+            vec![std::fs::canonicalize(excluded).expect("canonical")]
+        );
+
+        for invalid in ["~/Documents", "~/../outside", "/etc"] {
+            assert!(resolve_scan_excludes(home.path(), &[invalid.into()]).is_err());
+        }
+    }
+
+    #[test]
     fn invalid_system_journal_size_is_rejected() {
         let dir = tempfile::tempdir().expect("tempdir");
         let p = write(
@@ -910,9 +1040,17 @@ mod tests {
         let p = write(&dir, "config.toml", "[rules.thumbnail]\nenabled = false\n");
         let error = load_from(Some(&p)).expect_err("unknown rule section");
         assert!(
-            error
-                .to_string()
-                .contains("unknown [rules] section 'thumbnail'; did you mean 'thumbnails'?")
+            error.to_string().contains(
+                "unknown rule section [rules.thumbnail]; did you mean [rules.thumbnails]?"
+            )
+        );
+
+        let p = write(&dir, "pacman.toml", "[rules.pacman]\nenabled = true\n");
+        let error = load_from(Some(&p)).expect_err("unknown pacman section");
+        assert!(
+            error.to_string().contains(
+                "unknown rule section [rules.pacman]; did you mean [rules.pacman-cache]?"
+            )
         );
     }
 

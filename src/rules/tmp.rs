@@ -89,94 +89,100 @@ impl Rule for TmpRule {
         Detect::Ready
     }
     fn scan(&self, ctx: &Ctx, svc: &ScanService) -> Result<RuleScan, ScanError> {
-        let open_files = ctx
-            .proc_root
-            .as_deref()
-            .map(crate::system::proc::open_files)
-            .transpose()
-            .map_err(|source| ScanError::Io {
-                path: ctx
-                    .proc_root
-                    .clone()
-                    .unwrap_or_else(|| std::path::PathBuf::from("/proc")),
-                source,
-            })?
-            .unwrap_or_default();
-        let prune: Arc<walker::PruneFn> =
-            Arc::new(move |path: &std::path::Path, info: &EntryInfo| {
-                if open_files.contains(path) {
-                    Prune::Drop(SkipKind::OpenFile)
-                } else if is_protected(&info.name, info.kind) {
-                    Prune::Drop(SkipKind::Protected)
-                } else {
-                    Prune::Keep
-                }
-            });
-        // D-9: age gate applies to non-dir entries only; dirs always counted
-        // (0 bytes) and descended. keep_days=0 ⇒ gate off. Missing mtime is
-        // treated as age 0 ⇒ excluded (conservative: never claim fresh files
-        // are reclaimable).
-        let keep_days = ctx.keep_days();
-        let now = svc.now;
-        let gate: Arc<walker::GateFn> =
-            Arc::new(move |_path: &std::path::Path, info: &EntryInfo| {
-                if keep_days == 0 || info.is_dir() {
-                    return Ok(());
-                }
-                let cutoff = now.checked_sub(Duration::from_secs(keep_days as u64 * 86_400));
-                match (info.mtime, cutoff) {
-                    // age >= exactly N days ⇒ counted (D-9: mtime <= cutoff).
-                    (Some(m), Some(cut)) if m <= cut => Ok(()),
-                    _ => Err(SkipKind::KeptNewer),
-                }
-            });
-
-        let mut total = walker::WalkStats::default();
-        let mut root_errors: Vec<String> = Vec::new();
-        for root in &ctx.tmp_roots {
-            if !root.is_dir() {
-                continue;
-            }
-            let opts = WalkOptions {
-                max_samples: 20,
-                capture_candidates: svc.capture_candidates,
-                cancel: svc.cancel.clone(),
-                progress: svc.events.clone(),
-                prune: Some(prune.clone()),
-                gate: Some(gate.clone()),
-                now,
-                root_dev: None,
-                pool: svc.pool.clone(),
-            };
-            match walker::walk(root, &opts) {
-                Ok(stats) => total.merge(stats),
-                Err(e) => root_errors.push(e.to_string()),
-            }
-        }
-        // Root-level failure degrades the whole rule only when NO root
-        // produced data (SAFETY §6: degrades, never vanishes).
-        if total.dirs == 0 && !root_errors.is_empty() {
-            return Err(ScanError::Io {
-                path: ctx.tmp_roots[0].clone(),
-                source: std::io::Error::other(root_errors.join("; ")),
-            });
-        }
-
-        Ok(RuleScan {
-            info: crate::scan::ScanInfo {
-                bytes: total.bytes,
-                files: total.files,
-                dirs: total.dirs,
-                newest_age: total
-                    .newest
-                    .map(|n| now.duration_since(n).unwrap_or_default()),
-                samples: total.samples,
-                candidates: total.candidates,
-                note: None, // set by scan::run (needs skipped[KeptNewer] + keep_days)
-            },
-            skipped: total.skipped,
-        })
+        scan_tmp(ctx, svc, Some(ctx.keep_days()))
     }
+}
+
+/// Shared scan implementation for `tmp` (with age gate) and `tmp-full` (no age gate).
+pub(crate) fn scan_tmp(
+    ctx: &Ctx,
+    svc: &ScanService,
+    keep_days: Option<u32>,
+) -> Result<RuleScan, ScanError> {
+    let open_files = ctx
+        .proc_root
+        .as_deref()
+        .map(crate::system::proc::open_files)
+        .transpose()
+        .map_err(|source| ScanError::Io {
+            path: ctx
+                .proc_root
+                .clone()
+                .unwrap_or_else(|| std::path::PathBuf::from("/proc")),
+            source,
+        })?
+        .unwrap_or_default();
+    let prune: Arc<walker::PruneFn> = Arc::new(move |path: &std::path::Path, info: &EntryInfo| {
+        if open_files.contains(path) {
+            Prune::Drop(SkipKind::OpenFile)
+        } else if is_protected(&info.name, info.kind) {
+            Prune::Drop(SkipKind::Protected)
+        } else {
+            Prune::Keep
+        }
+    });
+    let now = svc.now;
+    let gate: Option<Arc<walker::GateFn>> = keep_days.map(|days| {
+        Arc::new(move |_path: &std::path::Path, info: &EntryInfo| {
+            if days == 0 || info.is_dir() {
+                return Ok(());
+            }
+            let cutoff = now.checked_sub(Duration::from_secs(days as u64 * 86_400));
+            match (info.mtime, cutoff) {
+                // age >= exactly N days ⇒ counted (D-9: mtime <= cutoff).
+                (Some(m), Some(cut)) if m <= cut => Ok(()),
+                _ => Err(SkipKind::KeptNewer),
+            }
+        }) as Arc<walker::GateFn>
+    });
+
+    let mut total = walker::WalkStats::default();
+    let mut root_errors: Vec<String> = Vec::new();
+    for root in &ctx.tmp_roots {
+        if !root.is_dir() {
+            continue;
+        }
+        let opts = WalkOptions {
+            max_samples: 20,
+            capture_candidates: svc.capture_candidates,
+            exclude_paths: svc.exclude_paths.clone(),
+            follow_mounts: svc.follow_mounts,
+            cancel: svc.cancel.clone(),
+            progress: svc.events.clone(),
+            prune: Some(prune.clone()),
+            gate: gate.clone(),
+            now,
+            root_dev: None,
+            pool: svc.pool.clone(),
+        };
+        match walker::walk(root, &opts) {
+            Ok(stats) => total.merge(stats),
+            Err(e) => root_errors.push(e.to_string()),
+        }
+    }
+    // Root-level failure degrades the whole rule only when NO root
+    // produced data (SAFETY §6: degrades, never vanishes).
+    if total.dirs == 0 && !root_errors.is_empty() {
+        return Err(ScanError::Io {
+            path: ctx.tmp_roots[0].clone(),
+            source: std::io::Error::other(root_errors.join("; ")),
+        });
+    }
+
+    Ok(RuleScan {
+        info: crate::scan::ScanInfo {
+            bytes: total.bytes,
+            files: total.files,
+            dirs: total.dirs,
+            newest_age: total
+                .newest
+                .map(|n| now.duration_since(n).unwrap_or_default()),
+            samples: total.samples,
+            candidates: total.candidates,
+            note: None,
+        },
+        skipped: total.skipped,
+    })
 }
 
 #[cfg(test)]

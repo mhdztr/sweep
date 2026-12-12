@@ -117,6 +117,8 @@ impl Rule for CustomRule {
             let options = WalkOptions {
                 max_samples: 20,
                 capture_candidates: svc.capture_candidates,
+                exclude_paths: svc.exclude_paths.clone(),
+                follow_mounts: svc.follow_mounts,
                 cancel: svc.cancel.clone(),
                 progress: svc.events.clone(),
                 prune: None,

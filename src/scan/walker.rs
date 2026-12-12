@@ -22,6 +22,7 @@ pub enum SkipKind {
     OpenFile,
     MountBound,
     KeptNewer,
+    Excluded,
 }
 
 #[derive(Debug, Clone)]
@@ -103,6 +104,10 @@ pub struct WalkOptions {
     /// Keep every counted file/symlink path for a clean plan. Ordinary scans
     /// leave this false so they retain only the bounded preview samples.
     pub capture_candidates: bool,
+    /// Canonical roots excluded from both counts and descent.
+    pub exclude_paths: Vec<PathBuf>,
+    /// Allow crossing mount points (from `[scan].follow_mounts`, default false).
+    pub follow_mounts: bool,
     /// Checked per directory (listing) AND per entry (consume).
     pub cancel: Arc<AtomicBool>,
     pub progress: Option<mpsc::Sender<ScanEvent>>,
@@ -124,6 +129,8 @@ impl WalkOptions {
         WalkOptions {
             max_samples: 20,
             capture_candidates: false,
+            exclude_paths: Vec::new(),
+            follow_mounts: false,
             cancel: Arc::new(AtomicBool::new(false)),
             progress: None,
             prune: None,
@@ -135,7 +142,7 @@ impl WalkOptions {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct WalkStats {
     pub bytes: u64,
     pub files: u64,
@@ -206,6 +213,7 @@ struct SkipCounters {
     open_file: AtomicU64,
     mount_bound: AtomicU64,
     kept_newer: AtomicU64,
+    excluded: AtomicU64,
 }
 
 impl SkipCounters {
@@ -218,6 +226,7 @@ impl SkipCounters {
             SkipKind::OpenFile => &self.open_file,
             SkipKind::MountBound => &self.mount_bound,
             SkipKind::KeptNewer => &self.kept_newer,
+            SkipKind::Excluded => &self.excluded,
         };
         c.fetch_add(1, Ordering::Relaxed);
     }
@@ -235,6 +244,7 @@ impl SkipCounters {
                 self.mount_bound.load(Ordering::Relaxed),
             ),
             (SkipKind::KeptNewer, self.kept_newer.load(Ordering::Relaxed)),
+            (SkipKind::Excluded, self.excluded.load(Ordering::Relaxed)),
         ] {
             if v > 0 {
                 m.insert(kind, v);
@@ -250,6 +260,15 @@ impl SkipCounters {
 /// bytes), prune/mount/gate never apply to it. Newest includes the root's
 /// mtime (it is a counted entry).
 pub fn walk(root: &Path, opts: &WalkOptions) -> Result<WalkStats, ScanError> {
+    if opts
+        .exclude_paths
+        .iter()
+        .any(|excluded| root == excluded || root.starts_with(excluded))
+    {
+        let mut stats = WalkStats::default();
+        stats.skipped.insert(SkipKind::Excluded, 1);
+        return Ok(stats);
+    }
     // Root check: lstat; a root symlink is followed once for the root itself
     // only (matches jwalk's root-symlink special case).
     let lmeta = match std::fs::symlink_metadata(root) {
@@ -279,6 +298,8 @@ pub fn walk(root: &Path, opts: &WalkOptions) -> Result<WalkStats, ScanError> {
 
     let cancel_listing = opts.cancel.clone();
     let prune = opts.prune.clone();
+    let exclude_paths = opts.exclude_paths.clone();
+    let follow_mounts = opts.follow_mounts;
     let stat_errors = Arc::new(AtomicU64::new(0));
     let stat_errors_cb = stat_errors.clone();
     let skipped = Arc::new(SkipCounters::default());
@@ -353,9 +374,13 @@ pub fn walk(root: &Path, opts: &WalkOptions) -> Result<WalkStats, ScanError> {
                     entry.client_state = Some(stat_info(len, mtime, dev));
                     return true;
                 }
+                if exclude_paths.iter().any(|excluded| entry.path() == *excluded || entry.path().starts_with(excluded)) {
+                    skipped_cb.bump(SkipKind::Excluded);
+                    return false;
+                }
                 // Mount-bound: only for real dirs; dev != root_dev ⇒ subtree
-                // never descended, never counted.
-                if kind == EntryKind::Dir && dev.is_some_and(|d| d != root_dev) {
+                // never descended, never counted (unless follow_mounts is true).
+                if !follow_mounts && kind == EntryKind::Dir && dev.is_some_and(|d| d != root_dev) {
                     skipped_cb.bump(SkipKind::MountBound);
                     return false;
                 }

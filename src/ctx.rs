@@ -50,6 +50,10 @@ impl GlobalFlags {
     /// Note (plan §7 risk 9): env precedence is deliberately untested in M1
     /// (would need process-env mutation); precedence matrix is an M6 task.
     pub fn from_root(root: &Root) -> Result<Self, CtxError> {
+        Self::from_root_with_config(root, &Config::default())
+    }
+
+    pub fn from_root_with_config(root: &Root, config: &Config) -> Result<Self, CtxError> {
         use std::io::IsTerminal as _;
 
         let keep_days = match root.keep_days {
@@ -86,7 +90,7 @@ impl GlobalFlags {
 
         let env_flag = |key: &str| std::env::var_os(key).is_some_and(|v| !v.is_empty());
 
-        let trash = root.trash || env_flag("SWEEP_TRASH");
+        let trash = root.trash || env_flag("SWEEP_TRASH") || config.general.trash_instead_of_delete;
         let yes = root.yes || env_flag("SWEEP_YES");
         let verbose = if root.verbose > 0 {
             root.verbose
@@ -106,17 +110,25 @@ impl GlobalFlags {
             false
         } else if force_color {
             true
-        } else if term_dumb {
-            false
         } else {
-            std::io::stdout().is_terminal()
+            match config.general.color.as_str() {
+                "never" => false,
+                "always" => true,
+                _ if term_dumb => false,
+                _ => std::io::stdout().is_terminal(),
+            }
         };
 
         let c_locale = |key: &str| std::env::var(key).is_ok_and(|v| v == "C" || v == "POSIX");
-        let unicode = !(root.no_unicode
-            || env_flag("SWEEP_NO_UNICODE")
-            || c_locale("LC_ALL")
-            || c_locale("LANG"));
+        let unicode = if root.no_unicode || env_flag("SWEEP_NO_UNICODE") {
+            false
+        } else {
+            match config.general.unicode.as_str() {
+                "never" => false,
+                "always" => true,
+                _ => !(c_locale("LC_ALL") || c_locale("LANG")),
+            }
+        };
 
         Ok(GlobalFlags {
             dry_run: root.dry_run,
@@ -154,6 +166,7 @@ pub struct Ctx {
     pub flags: GlobalFlags,
     /// `state::run_id_now()`.
     pub run_id: String,
+    pub scan_excludes: Vec<PathBuf>,
     /// CLI: `["/tmp", "/var/tmp"]`; for_test: `[home/".fake-tmp",
     /// home/".fake-var-tmp"]`.
     pub tmp_roots: Vec<PathBuf>,
@@ -173,7 +186,6 @@ impl Ctx {
     /// NEVER acquires the lock (scan must mutate nothing).
     pub fn build(root: &Root) -> Result<Ctx, CtxError> {
         let home = crate::env::resolve_home()?;
-        let flags = GlobalFlags::from_root(root)?;
         let config_path = match std::env::var_os("SWEEP_CONFIG") {
             Some(v) if !v.is_empty() => Some(PathBuf::from(v)),
             // Default path: absent file ⇒ the "defaults-only path"
@@ -184,6 +196,9 @@ impl Ctx {
             _ => config::default_path(&home).filter(|p| p.exists()),
         };
         let config = config::load_from(config_path.as_deref())?;
+        let flags = GlobalFlags::from_root_with_config(root, &config)?;
+        let scan_excludes = config::resolve_scan_excludes(&home, &config.scan.exclude_paths)
+            .map_err(CtxError::Flags)?;
         let system = SystemCtx::detect().map_err(|e| CtxError::System(e.to_string()))?;
         let run_id = crate::state::run_id_now();
         // SAFETY: geteuid has no pointer arguments or side effects.
@@ -194,6 +209,7 @@ impl Ctx {
             system,
             flags,
             run_id,
+            scan_excludes,
             tmp_roots: vec![PathBuf::from("/tmp"), PathBuf::from("/var/tmp")],
             proc_root: Some(PathBuf::from("/proc")),
             runtime_dir: PathBuf::from(format!("/run/user/{uid}")),
@@ -237,6 +253,7 @@ impl Ctx {
                 quiet: false,
             },
             run_id: "19700101T000000".to_string(),
+            scan_excludes: Vec::new(),
         }
     }
 
@@ -308,5 +325,95 @@ mod tests {
         ctx.config.general.preset = "full".to_string();
         ctx.flags.preset = None;
         assert_eq!(ctx.effective_preset(), Preset::Full);
+    }
+
+    #[test]
+    fn precedence_matrix_flag_env_config_default() {
+        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let home = tempfile::tempdir().expect("home");
+        let mut config = Config::default();
+        config.general.preset = "safe".to_string();
+        config.general.keep_days = 14;
+        config.general.trash_instead_of_delete = true;
+        config.general.color = "always".to_string();
+        config.general.unicode = "never".to_string();
+
+        let empty_root = Root {
+            command: None,
+            dry_run: false,
+            json: false,
+            no_color: false,
+            no_unicode: false,
+            keep_days: None,
+            trash: false,
+            yes: false,
+            i_know_what_im_doing: false,
+            preset: None,
+            verbose: 0,
+            quiet: false,
+        };
+
+        let clear_env = || {
+            // SAFETY: serialized under ENV_LOCK.
+            unsafe {
+                for key in [
+                    "SWEEP_PRESET",
+                    "SWEEP_KEEP_DAYS",
+                    "SWEEP_TRASH",
+                    "NO_COLOR",
+                    "FORCE_COLOR",
+                    "SWEEP_NO_UNICODE",
+                    "LC_ALL",
+                    "LANG",
+                ] {
+                    std::env::remove_var(key);
+                }
+            }
+        };
+        clear_env();
+
+        // Config wins over default.
+        let flags = GlobalFlags::from_root_with_config(&empty_root, &config).expect("config flags");
+        assert_eq!(flags.preset, None);
+        assert_eq!(flags.keep_days, None);
+        assert!(flags.trash);
+        assert!(flags.color);
+        assert!(!flags.unicode);
+
+        // Env wins over config.
+        // SAFETY: serialized under ENV_LOCK.
+        unsafe {
+            std::env::set_var("SWEEP_PRESET", "full");
+            std::env::set_var("SWEEP_KEEP_DAYS", "7");
+            std::env::set_var("NO_COLOR", "1");
+            std::env::set_var("SWEEP_NO_UNICODE", "1");
+        }
+        let flags = GlobalFlags::from_root_with_config(&empty_root, &config).expect("env flags");
+        assert_eq!(flags.preset, Some(Preset::Full));
+        assert_eq!(flags.keep_days, Some(7));
+        assert!(!flags.color);
+        assert!(!flags.unicode);
+
+        // CLI flag wins over env and config.
+        let mut cli_root = empty_root;
+        cli_root.preset = Some(Preset::Regular);
+        cli_root.keep_days = Some(2);
+        cli_root.no_color = true;
+        cli_root.no_unicode = true;
+        // SAFETY: serialized under ENV_LOCK.
+        unsafe {
+            std::env::remove_var("NO_COLOR");
+            std::env::set_var("FORCE_COLOR", "1");
+        }
+        config.general.unicode = "always".to_string();
+        let flags = GlobalFlags::from_root_with_config(&cli_root, &config).expect("cli flags");
+        assert_eq!(flags.preset, Some(Preset::Regular));
+        assert_eq!(flags.keep_days, Some(2));
+        assert!(!flags.color, "--no-color wins over FORCE_COLOR and config");
+        assert!(!flags.unicode, "--no-unicode wins over config");
+
+        let _ = home;
+        clear_env();
     }
 }

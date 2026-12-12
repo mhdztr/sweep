@@ -54,6 +54,8 @@ impl Rule for TrashRule {
             let opts = WalkOptions {
                 max_samples: 20,
                 capture_candidates: svc.capture_candidates,
+                exclude_paths: svc.exclude_paths.clone(),
+                follow_mounts: svc.follow_mounts,
                 cancel: svc.cancel.clone(),
                 progress: svc.events.clone(),
                 prune: None,
@@ -62,7 +64,7 @@ impl Rule for TrashRule {
                 root_dev: None,
                 pool: svc.pool.clone(),
             };
-            match walker::walk(&root, &opts) {
+            match svc.walk_cached(&root, &opts) {
                 Ok(stats) => total.merge(stats),
                 Err(e) => root_errors.push(e.to_string()),
             }

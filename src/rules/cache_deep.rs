@@ -24,6 +24,11 @@ impl Rule for CacheDeepRule {
         false
     }
     fn detect(&self, ctx: &Ctx) -> Detect {
+        if !ctx.config.rules.cache_deep.enabled {
+            return Detect::NotApplicable {
+                reason: "disabled in config".into(),
+            };
+        }
         if ctx.home.join(".cache").is_dir() {
             Detect::Ready
         } else {
@@ -43,7 +48,11 @@ impl Rule for CacheDeepRule {
             .filter_map(|entry| {
                 let path = entry.path();
                 (!std::fs::symlink_metadata(&path)
-                    .is_ok_and(|metadata| metadata.file_type().is_symlink()))
+                    .is_ok_and(|metadata| metadata.file_type().is_symlink())
+                    && !svc
+                        .exclude_paths
+                        .iter()
+                        .any(|excluded| path == *excluded || path.starts_with(excluded)))
                 .then_some(path)
             })
             .collect::<Vec<_>>();

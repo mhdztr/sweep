@@ -599,6 +599,7 @@ fn detail_line(r: &RuleResult, theme: &Theme) -> String {
         (SkipKind::Overlap, "overlap"),
         (SkipKind::OpenFile, "open-file"),
         (SkipKind::MountBound, "mount-bound"),
+        (SkipKind::Excluded, "excluded"),
     ];
     let parts: Vec<String> = skips
         .iter()

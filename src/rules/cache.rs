@@ -75,6 +75,8 @@ impl Rule for UserCacheRule {
         let opts = WalkOptions {
             max_samples: 20,
             capture_candidates: svc.capture_candidates,
+            exclude_paths: svc.exclude_paths.clone(),
+            follow_mounts: svc.follow_mounts,
             cancel: svc.cancel.clone(),
             progress: svc.events.clone(),
             prune: Some(prune),
@@ -83,7 +85,7 @@ impl Rule for UserCacheRule {
             root_dev: None,
             pool: svc.pool.clone(),
         };
-        let stats = walker::walk(&root, &opts)?;
+        let stats = svc.walk_cached(&root, &opts)?;
         Ok(RuleScan {
             info: crate::scan::ScanInfo {
                 bytes: stats.bytes,
@@ -184,6 +186,8 @@ impl Rule for ThumbnailsRule {
         let opts = WalkOptions {
             max_samples: 20,
             capture_candidates: svc.capture_candidates,
+            exclude_paths: svc.exclude_paths.clone(),
+            follow_mounts: svc.follow_mounts,
             cancel: svc.cancel.clone(),
             progress: svc.events.clone(),
             prune: None,
@@ -192,7 +196,7 @@ impl Rule for ThumbnailsRule {
             root_dev: None,
             pool: svc.pool.clone(),
         };
-        let stats = walker::walk(&root, &opts)?;
+        let stats = svc.walk_cached(&root, &opts)?;
         Ok(RuleScan {
             info: crate::scan::ScanInfo {
                 bytes: stats.bytes,

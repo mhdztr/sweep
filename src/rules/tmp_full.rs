@@ -1,4 +1,4 @@
-use super::{Detect, Rule, Tier, scan_targets};
+use super::{Detect, Rule, Tier};
 use crate::ctx::Ctx;
 use crate::scan::{RuleScan, ScanError, ScanService};
 
@@ -24,6 +24,11 @@ impl Rule for TmpFullRule {
         false
     }
     fn detect(&self, ctx: &Ctx) -> Detect {
+        if !ctx.config.rules.tmp_full.enabled {
+            return Detect::NotApplicable {
+                reason: "disabled in config".into(),
+            };
+        }
         if ctx.tmp_roots.iter().any(|root| root.is_dir()) {
             Detect::Ready
         } else {
@@ -33,7 +38,6 @@ impl Rule for TmpFullRule {
         }
     }
     fn scan(&self, ctx: &Ctx, svc: &ScanService) -> Result<RuleScan, ScanError> {
-        let result = scan_targets(ctx.tmp_roots.clone(), svc, None, None)?;
-        Ok(result)
+        super::tmp::scan_tmp(ctx, svc, None)
     }
 }

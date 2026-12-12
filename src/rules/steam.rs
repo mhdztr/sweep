@@ -90,6 +90,9 @@ mod tests {
             ),
             now: SystemTime::now(),
             capture_candidates: true,
+            exclude_paths: Vec::new(),
+            follow_mounts: false,
+            walk_cache: Default::default(),
         };
         let result = SteamShaderRule.scan(&ctx, &service).expect("scan");
         assert_eq!(result.info.bytes, 20);

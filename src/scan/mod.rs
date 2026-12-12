@@ -1,18 +1,19 @@
 //! Scan pipeline: walker, rule orchestration, aggregation. Spec: plan §2.8.
 
 pub mod fsinfo;
+pub mod top;
 pub mod walker;
 
 pub use walker::ScanError;
 
 use crate::ctx::Ctx;
 use crate::rules::Tier;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, SystemTime};
-use walker::SkipKind;
+use walker::{SkipKind, WalkOptions, WalkStats};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ScanInfo {
@@ -73,6 +74,12 @@ pub enum ScanEvent {
     },
 }
 
+/// Key for per-run unpruned walk memoization: `(root, root_mtime, capture_candidates)`.
+pub type WalkCacheKey = (PathBuf, Option<SystemTime>, bool);
+
+/// Bounded per-run cache for unpruned, ungated directory walks.
+pub type WalkCache = Arc<Mutex<HashMap<WalkCacheKey, WalkStats>>>;
+
 /// Shared services handed to every rule, lives for the duration of `run()`.
 pub struct ScanService {
     pub cancel: Arc<AtomicBool>,
@@ -84,6 +91,44 @@ pub struct ScanService {
     /// Capture eligible file paths for a clean plan; ordinary scans keep only
     /// bounded preview samples.
     pub capture_candidates: bool,
+    pub exclude_paths: Vec<PathBuf>,
+    pub follow_mounts: bool,
+    /// Per-run memoization for unpruned, ungated directory walks (bounded).
+    pub walk_cache: WalkCache,
+}
+
+impl ScanService {
+    /// Walk `root`, memoizing unpruned and ungated walks within this scan run.
+    pub fn walk_cached(
+        &self,
+        root: &std::path::Path,
+        opts: &WalkOptions,
+    ) -> Result<WalkStats, ScanError> {
+        const MAX_CACHED_ROOTS: usize = 256;
+
+        if opts.prune.is_some() || opts.gate.is_some() || opts.root_dev.is_some() {
+            return walker::walk(root, opts);
+        }
+        let mtime = std::fs::symlink_metadata(root)
+            .ok()
+            .and_then(|meta| meta.modified().ok());
+        let key = (root.to_path_buf(), mtime, opts.capture_candidates);
+        if let Some(cached) = self
+            .walk_cache
+            .lock()
+            .ok()
+            .and_then(|cache| cache.get(&key).cloned())
+        {
+            return Ok(cached);
+        }
+        let stats = walker::walk(root, opts)?;
+        if let Ok(mut cache) = self.walk_cache.lock()
+            && cache.len() < MAX_CACHED_ROOTS
+        {
+            cache.insert(key, stats.clone());
+        }
+        Ok(stats)
+    }
 }
 
 #[derive(Debug)]
@@ -317,12 +362,23 @@ pub fn run_with_candidates(
                 .build()
                 .expect("rayon single-thread fallback pool")
         });
+    let exclude_paths = if !ctx.scan_excludes.is_empty() {
+        ctx.scan_excludes.clone()
+    } else if !ctx.config.scan.exclude_paths.is_empty() {
+        crate::config::resolve_scan_excludes(&ctx.home, &ctx.config.scan.exclude_paths)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let svc = ScanService {
         cancel,
         events,
         pool: Arc::new(pool),
         now: SystemTime::now(),
         capture_candidates,
+        exclude_paths,
+        follow_mounts: ctx.config.scan.follow_mounts,
+        walk_cache: Default::default(),
     };
 
     let registry = crate::rules::scan_registry_with_custom(&ctx.config.custom);
@@ -439,7 +495,12 @@ pub fn run_with_candidates(
             let rule = rule_slot.as_ref().expect("Ready slot present");
             let (applied, reason, info, skipped) = match scan {
                 Some(Ok(rs)) => (true, None, rs.info.clone(), rs.skipped.clone()),
-                Some(Err(e)) => (false, Some(e.clone()), ScanInfo::default(), BTreeMap::new()),
+                Some(Err(e)) => (
+                    false,
+                    Some(format!("{e} (rule degraded)")),
+                    ScanInfo::default(),
+                    BTreeMap::new(),
+                ),
                 None => (
                     false,
                     Some("rule slot missing".to_string()),
@@ -503,11 +564,12 @@ pub fn run_with_candidates(
         }
     }
 
-    // Totals: reclaimable = Σ applied bytes (already net of overlaps);
+    // Totals: reclaimable = Σ applied non-destructive bytes (destructive rules
+    // are supersets of safe/caution rules and locked outside `full`);
     // regular reflects the configured regular-preset defaults.
     let reclaimable_bytes: u64 = results
         .iter()
-        .filter(|r| r.applied)
+        .filter(|r| r.applied && r.tier != Tier::Destructive)
         .map(|r| r.info.bytes)
         .sum();
     let regular_preset = ctx.config.presets.for_preset(crate::cli::Preset::Regular);
@@ -592,5 +654,50 @@ mod tests {
                 exclude: Vec::new(),
             }
         ));
+    }
+
+    #[test]
+    fn walk_cached_memoizes_unpruned_walks_and_bypasses_pruned_or_gated() {
+        let dir = tempfile::tempdir().expect("dir");
+        std::fs::write(dir.path().join("a.bin"), b"hello").expect("write");
+
+        let pool = Arc::new(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .build()
+                .expect("pool"),
+        );
+        let svc = ScanService {
+            cancel: Arc::new(AtomicBool::new(false)),
+            events: None,
+            pool: pool.clone(),
+            now: SystemTime::now(),
+            capture_candidates: false,
+            exclude_paths: Vec::new(),
+            follow_mounts: false,
+            walk_cache: Default::default(),
+        };
+
+        let unpruned = WalkOptions::new(pool.clone());
+        let first = svc.walk_cached(dir.path(), &unpruned).expect("first walk");
+        assert_eq!(first.bytes, 5);
+        assert_eq!(svc.walk_cache.lock().expect("cache").len(), 1);
+
+        let second = svc.walk_cached(dir.path(), &unpruned).expect("second walk");
+        assert_eq!(second.bytes, 5);
+        assert_eq!(svc.walk_cache.lock().expect("cache").len(), 1);
+
+        // Pruned walk must bypass the unpruned cache entry and never store into it.
+        let mut pruned = WalkOptions::new(pool);
+        pruned.prune = Some(Arc::new(|_, info| {
+            if info.is_dir() {
+                walker::Prune::Keep
+            } else {
+                walker::Prune::Drop(SkipKind::Protected)
+            }
+        }));
+        let third = svc.walk_cached(dir.path(), &pruned).expect("pruned walk");
+        assert_eq!(third.bytes, 0);
+        assert_eq!(svc.walk_cache.lock().expect("cache").len(), 1);
     }
 }

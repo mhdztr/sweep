@@ -24,6 +24,11 @@ impl Rule for PkgcacheZeroRule {
         true
     }
     fn detect(&self, ctx: &Ctx) -> Detect {
+        if !ctx.config.rules.pkgcache_zero.enabled {
+            return Detect::NotApplicable {
+                reason: "disabled in config".into(),
+            };
+        }
         if !ctx
             .system
             .pkgman

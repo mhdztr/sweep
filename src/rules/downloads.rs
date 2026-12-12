@@ -36,6 +36,11 @@ impl Rule for DownloadsRule {
         false
     }
     fn detect(&self, ctx: &Ctx) -> Detect {
+        if !ctx.config.rules.downloads.enabled {
+            return Detect::NotApplicable {
+                reason: "disabled in config".into(),
+            };
+        }
         let root = downloads_root(ctx);
         if std::fs::symlink_metadata(&root).is_ok_and(|metadata| metadata.file_type().is_symlink())
         {
@@ -52,7 +57,11 @@ impl Rule for DownloadsRule {
     }
     fn scan(&self, ctx: &Ctx, svc: &ScanService) -> Result<RuleScan, ScanError> {
         let root = downloads_root(ctx);
-        let keep_days = ctx.keep_days();
+        let keep_days = ctx
+            .flags
+            .keep_days
+            .or(ctx.config.rules.downloads.keep_days)
+            .unwrap_or(ctx.config.general.keep_days);
         let age =
             (keep_days > 0).then(|| std::time::Duration::from_secs(u64::from(keep_days) * 86_400));
         let mut result = scan_targets(vec![root.clone()], svc, None, age)?;
