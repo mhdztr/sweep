@@ -6,7 +6,7 @@
 .direnv/
 
 # Generated artifacts (release.yml produces these in CI; never commit)
-/dist/
+/release-dist/
 *.cdx.json
 *.cdx.xml
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=sweep storage scan report (read-only)
+Documentation=man:sweep(1)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sweep scan --json
+StandardOutput=journal
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only

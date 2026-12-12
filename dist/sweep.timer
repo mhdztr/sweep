@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly read-only sweep storage scan report
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,12 +1,15 @@
 # packaging
 
-**STATUS: PLANNED, no PKGBUILDs exist yet.** This directory holds the AUR
-packaging plan; the actual recipes land at **M7** (ROADMAP), once release
-artifacts exist to point at. The full design is `docs/CI-CD.md` §7.1.
+**STATUS: READY FOR M7 RELEASE.** AUR recipes live under `packaging/aur/`, and
+systemd report-only units live under `dist/`. The full design is
+`docs/CI-CD.md` §7.1.
 
-## Layout (planned)
+## Layout
 
 ```
+dist/
+├── sweep.service           # Type=oneshot, read-only `sweep scan --json` -> journal
+└── sweep.timer             # weekly, Persistent=true (ships disabled)
 packaging/
 ├── aur/
 │   ├── sweep-bin/          # prebuilt static musl release asset
@@ -37,14 +40,10 @@ copy, not the AUR repo.
   other; `sweep-bin` also `provides=('sweep')`.
 - `.SRCINFO` is generated (`makepkg --printsrcinfo`), never hand-edited.
 - Use release tarballs, not `archive/refs/tags/...`.
-- `packaging.yml` validates the recipes in `archlinux:base-devel` as a non-root
-  user (`makepkg`, `namcap`, `.SRCINFO` diff). It skips cleanly until the files
-  exist.
-- Installing the man page, completions, and systemd units is part of `package()`
-  at M7. The timer ships **disabled**.
+- Installing the man page (`sweep internal-man-page`), completions (`sweep completion bash|zsh|fish`), and systemd units (`dist/sweep.{service,timer}`) is part of `package()`. The timer ships **disabled**.
 
 ## Publishing
 
-First upload is manual. The sequence is in `docs/CI-CD.md` §6.5. Do not add an
-AUR push workflow before the packages exist and the release workflow has been
-dry-run successfully.
+First upload is manual. The sequence is in `docs/CI-CD.md` §6.5. After `v0.1.0`
+is published, replace `SKIP` checksums in the PKGBUILDs with the SHA-256
+values from `checksums.sha256` and regenerate `.SRCINFO`.
