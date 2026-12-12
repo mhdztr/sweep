@@ -562,10 +562,12 @@ deliberately **not** a required check (§8).
       not yet protect doc-example behavior.
 - [x] `cargo build --release --locked` runs in CI (`release-build` job green on
       the same runs).
-- [ ] `release.yml` dry run produces archives, `.sha256`, SBOM, and an
-      attestation, and publishes nothing.
-- [ ] `packaging.yml` dispatch run is green and skips cleanly when no PKGBUILDs
-      exist (the AUR job activates at M7).
+- [x] `release.yml` dry run produces archives, `.sha256`, SBOM, and an
+      attestation, and publishes nothing. (Verified 2026-12-12 in run
+      `48945608372`.)
+- [x] `packaging.yml` dispatch run is green (`48944424113`:
+      `shellcheck-pkgbuild` green; `pkgbuild-validate` gated on
+      `ENABLE_PKGBUILD_VALIDATE` until `v0.1.0` artifacts exist).
 - [ ] Branch protection + tag protection active.
 - [x] Dependabot opens its first grouped PRs: #11 (`cargo-all`) and #12
       (`actions-all`).

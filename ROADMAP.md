@@ -126,10 +126,14 @@ Tasks:
 - [x] `cargo test --doc` and `cargo build --release --locked` run in CI. The
       `doctest` and `release-build` jobs passed on PRs #10, #11, and #12 (run
       IDs 45109576790, 45408480412, 45408557033).
-- [ ] `release.yml` dry run produces archives + checksums + SBOM + attestation
-      and publishes nothing.
-- [ ] `packaging.yml` dispatch run is green and skips cleanly when no PKGBUILDs
-      exist (the AUR job activates at M7).
+- [x] `release.yml` dry run produces archives + checksums + SBOM + attestation
+      and publishes nothing. (Verified 2026-12-12 in run `48945608372`:
+      `sbom`, all three `build` targets including `musl`, `package`,
+      `audit-bin`, and `attest` succeeded; `preflight`, `publish`, and `aur`
+      skipped with zero releases created.)
+- [x] `packaging.yml` dispatch run is green (`48944424113`: `shellcheck-pkgbuild`
+      green; `pkgbuild-validate` remains gated on `ENABLE_PKGBUILD_VALIDATE`
+      until `v0.1.0` artifacts exist for AUR validation).
 - [ ] Branch and tag protection active (maintainer, GitHub-side).
 - [x] Dependabot opened its first grouped PRs: #11 (`cargo-all`) and #12
       (`actions-all`).
