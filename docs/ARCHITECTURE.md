@@ -71,7 +71,7 @@ a `sweep-lib` ever becomes useful). Edition: latest stable Rust. MSRV: stable �
 │   │   ├── checklist.rs     # hand-rolled (D14): Selection core + event loop + apply_key
 │   │   ├── render.rs        # pure checklist frame renderer (no I/O; D15)
 │   │   ├── tty.rs           # hand-rolled raw mode on libc/termios, keys, signals (D15)
-│   │   ├── table.rs         # comfy-table presets (wide/narrow/ascii), size formatting
+│   │   ├── table.rs         # hand-rolled ANSI-aware table renderer, size formatting
 │   │   ├── progress.rs      # indicatif: scan spinner-phase, clean per-rule bars
 │   │   ├── confirm.rs       # summary card, per-rule y/N, PURGE typed gate, abort copy
 │   │   ├── summary.rs       # final card: freed/skipped/errors/log path
@@ -498,7 +498,7 @@ exit ≠ 0. `-v` adds per-rule argv + errno context.
 | `clap` 4 (derive) | arg parsing; `clap_complete` (bash/zsh/fish), `clap_mangen` (roff) |
 | `inquire` | MultiSelect/Confirm/Text prompts (PURGE), custom renderers |
 | `indicatif` | ProgressBar, MultiProgress, steady ticks |
-| `comfy-table` | presets: UTF8_FULL vs ASCII for narrow/`--no-unicode` |
+| `unicode-width` | hand-rolled ANSI/Unicode-aware table column widths (`--no-unicode` ASCII fallback) |
 | `owo-colors` + custom NO_COLOR gate | tier colors |
 | `jwalk` (serde not needed) + `rayon` | parallel walk |
 | `serde`/`serde_json` (preserve_order off) / `toml` (parse only) | all data files |

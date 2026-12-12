@@ -1,5 +1,4 @@
-//! Hand-rolled scan table (comfy-table is kept as a dependency but unused;
-//! plan §2.15 settles on a hand-rolled ANSI/emoji-aware renderer + unicode-width).
+//! Hand-rolled ANSI-aware scan table renderer backed by `unicode-width`.
 //! Spec: plan §2.15; copy: `docs/CLI-UX.md` §2.1 (mock) / §8 (tier glyphs).
 
 use crate::rules::Tier;

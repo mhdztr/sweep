@@ -204,17 +204,19 @@ planned-but-unused entries at M1.5 (implemented):
 | Crate | Used at | Handling |
 |---|---|---|
 | `inquire` | M4 (`ui/confirm.rs` P3/P5) | **active** (ignore retired at M7) |
-| `comfy-table` | possibly never (hand-rolled renderer won) | ignored pending decision: remove vs keep |
+| `comfy-table` | removed (hand-rolled renderer won) | **removed** (machete ignore list now empty) |
 | `clap_mangen` | M7 (`internal-man-page`, `src/main.rs`) | **active** (ignore retired at M7) |
 | `clap_complete` | **used since M1** (`sweep completion <shell>`, `src/cli/mod.rs`) | **not** flagged, no ignore needed |
 
 The ignore list must shrink as milestones land. Any ignore without a milestone
 comment is itself a review failure.
 
-**Implementation note (M1.5):** machete ignores live in Cargo.toml under
+**Implementation note (M1.5 / M7):** machete ignores lived in Cargo.toml under
 `[package.metadata.cargo-machete]` (the section key is `cargo-machete` in
-machete 0.9.2, not `machete`); `deny.toml` cannot hold them. This table stays
-the human-readable source of truth.
+machete 0.9.2, not `machete`); `deny.toml` cannot hold them. Once all planned
+dependencies became active (`inquire`, `clap_mangen`) or were removed
+(`comfy-table`), the `[package.metadata.cargo-machete]` block was removed so the
+ignore list is empty. This table stays the human-readable source of truth.
 
 ### 5.3 Scheduled runs
 
@@ -524,10 +526,12 @@ rust-version = "<discover with cargo msrv>"   # edition 2024 floor is 1.85
 `rust-version` must be discovered, not guessed: the dependency graph decides the
 real floor. The `msrv` CI job then pins it.
 
-**Implementation note (M1.5):** `rust-version = "1.88"` was discovered by
-toolchain bisection (`cargo +<N> build --locked`): 1.85 (the edition-2024
-floor) and 1.86/1.87 fail on `comfy-table` (let chains, stabilized in 1.88);
-1.88 is the first green build. `cargo msrv find` itself could not run on the
+**Implementation note (M1.5):** `rust-version = "1.88"` was originally
+discovered by toolchain bisection (`cargo +<N> build --locked`): 1.85 (the
+edition-2024 floor) and 1.86/1.87 failed on `comfy-table` (let chains,
+stabilized in 1.88); 1.88 is the first green build. `comfy-table` was later
+removed in M7, and `rust-version = "1.88"` remains accurate because `sweep`
+itself uses let chains in `src/`. `cargo msrv find` could not run on the
 discovery host (its dist-index download was blocked there), hence the
 documented fallback. The `msrv` job in `ci.yml` pins `1.88.0` and is
 deliberately **not** a required check (§8).
