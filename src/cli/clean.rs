@@ -55,16 +55,33 @@ pub fn run(root: Root, only: &[String], exclude: &[String], no_prompt: bool) -> 
         return 1;
     }
 
-    // Clean JSON output is deferred until the complete clean report schema.
-    if ctx.flags.json {
+    // Interactive `--json` is refused; scripted `--json` emits CleanReport.
+    if !scripted && ctx.flags.json {
         eprintln!("{JSON_REFUSAL_COPY}");
+        return 1;
+    }
+
+    if only.iter().any(|id| id.trim().is_empty()) {
+        eprintln!("error: --only expects comma-separated rule ids");
+        return 1;
+    }
+    if exclude.iter().any(|id| id.trim().is_empty()) {
+        eprintln!("error: --exclude expects comma-separated rule ids");
         return 1;
     }
 
     // Validate `--only`/`--exclude` against the registry before scanning, so a
     // typo fails fast and never silently drops a category (CLI-UX section 2.2/section 5).
     if let Some(unknown) = first_unknown_rule(only, exclude, &ctx.config.custom) {
-        eprintln!("error: unknown rule '{unknown}'");
+        let known: Vec<&str> = crate::rules::scan_registry_with_custom(&ctx.config.custom)
+            .iter()
+            .map(|rule| rule.id())
+            .collect();
+        if let Some(suggestion) = crate::rules::closest_rule_in(unknown, &known) {
+            eprintln!("error: unknown rule '{unknown}'; did you mean '{suggestion}'?");
+        } else {
+            eprintln!("error: unknown rule '{unknown}'");
+        }
         return 1;
     }
 
@@ -102,7 +119,14 @@ pub fn run(root: Root, only: &[String], exclude: &[String], no_prompt: bool) -> 
     if scripted {
         let items = sel.selected();
         if items.is_empty() {
-            println!("{EMPTY_SELECTION_COPY}");
+            if ctx.flags.json {
+                let report = crate::report::CleanReport::empty(ctx.flags.dry_run, ctx.flags.trash);
+                if let Ok(json) = serde_json::to_string(&report) {
+                    println!("{json}");
+                }
+            } else {
+                println!("{EMPTY_SELECTION_COPY}");
+            }
             return 0;
         }
         if let Some(item) = first_guard_override(&items) {
@@ -451,11 +475,23 @@ fn execute_selected(
         schema: crate::SCHEMA_VERSION,
     };
     match exec::execute(ctx, &plan) {
-        Ok(report) => report.exit_hint as i32,
+        Ok(report) => {
+            if ctx.flags.json {
+                let json_report = crate::report::CleanReport::from_run(&report);
+                match serde_json::to_string(&json_report) {
+                    Ok(json) => println!("{json}"),
+                    Err(error) => {
+                        eprintln!("error: failed to serialize clean report: {error}");
+                        return 1;
+                    }
+                }
+            }
+            report.exit_hint as i32
+        }
         Err(e) => {
             let msg = e.to_string();
-            if msg.contains("lock") {
-                eprintln!("error: another sweep is running");
+            if msg.contains("another sweep is running") || msg.contains("lock") {
+                eprintln!("error: {e}");
                 return 1;
             }
             eprintln!("error: {e}");

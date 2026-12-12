@@ -38,7 +38,14 @@ fn dispatch(mut root: Root) -> i32 {
             exclude,
             no_prompt,
         } => sweep::cli::clean::run(root, &only, &exclude, no_prompt),
-        Commands::Top { .. } => not_yet("top", "M6: biggest-dirs report"),
+        Commands::Top {
+            path,
+            dir,
+            file,
+            depth,
+            min_size,
+            limit,
+        } => sweep::cli::top::run(root, path, dir, file, depth, min_size, limit),
         Commands::History { last, logs } => sweep::cli::history::run(root, last, logs),
         Commands::Doctor => sweep::cli::doctor::run(root),
         Commands::Rules {
@@ -46,10 +53,4 @@ fn dispatch(mut root: Root) -> i32 {
         } => sweep::cli::rules::run(root, tier, json),
         Commands::Config { command } => sweep::cli::config::run(root, command),
     }
-}
-
-fn not_yet(cmd: &str, milestone: &str) -> i32 {
-    eprintln!("error: `sweep {cmd}` is not implemented yet: lands in {milestone}");
-    eprintln!("hint: `sweep --version` and `sweep completion <shell>` work today; see ROADMAP.md");
-    1
 }

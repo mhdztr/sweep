@@ -158,7 +158,10 @@ pub fn run_system_pass(ctx: &Ctx, plan: &Plan) -> SudoPassReport {
             .stdin(Stdio::null())
             .output()
     } else {
-        eprintln!("warning: sudo unavailable; system rules skipped");
+        eprintln!(
+            "warning: sudo unavailable; {} system rules skipped",
+            sudo_items.len()
+        );
         return SudoPassReport {
             declined: true,
             failed: false,

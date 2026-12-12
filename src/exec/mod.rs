@@ -581,7 +581,7 @@ pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
             trash: plan.trash,
         };
         if let Err(e) = state::append_history(&state_dir, &record) {
-            eprintln!("warning: failed to append history: {e}");
+            eprintln!("warning: cannot write history: {e}");
         }
         let _ = state::prune_logs(&state_dir, 30);
         let _ = state::prune_history(&state_dir, ctx.config.general.history_keep_runs);
@@ -598,7 +598,9 @@ pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
         exit_hint,
         sudo_pass,
     };
-    summary::print_summary(&report);
+    if !ctx.flags.json {
+        summary::print_summary(&report);
+    }
     Ok(report)
 }
 

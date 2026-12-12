@@ -7,6 +7,7 @@ pub mod history;
 pub mod internal;
 pub mod rules;
 pub mod scan;
+pub mod top;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;

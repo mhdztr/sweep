@@ -41,6 +41,17 @@ pub fn run(root: Root) -> i32 {
     let out = scan::run(&ctx, cancel, Some(tx));
     let _ = spinner.join();
 
+    if !ctx.flags.quiet {
+        for result in &out.results {
+            if !result.applied
+                && let Some(reason) = result.reason.as_deref()
+                && reason.ends_with("(rule degraded)")
+            {
+                eprintln!("warning: {reason}");
+            }
+        }
+    }
+
     if ctx.flags.json {
         // D-3: --json is stdout-only, a single JSON doc, nothing else.
         let report = crate::report::ScanReport::from_scan(&ctx, &out, ctx.flags.verbose > 0);

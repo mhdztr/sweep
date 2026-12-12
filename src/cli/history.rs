@@ -42,7 +42,7 @@ pub fn run(root: Root, last: usize, logs: bool) -> i32 {
         let _ = std::io::stdout().flush();
     }
 
-    if logs {
+    if logs && !root.json {
         print!("{}", render_logs(&state_dir));
         let _ = std::io::stdout().flush();
     }
