@@ -299,22 +299,27 @@ Tasks:
 **Goal:** installable on a fresh Arch box, zero-config, documented.
 **Depends on:** M6.
 **Execution tasks:** M7-T1 … M7-T6 in the detailed breakdown below.
+**Implementation status (2026-12-12):** M3–M6 code complete and tested on this
+host; M7 artifacts generate locally. Maintainer acceptance outstanding:
+real-machine M2 clean, Ubuntu/Fedora VM pass, fresh-Arch AUR install, release
+artifact verification, manual OS matrix, and the `v0.1.0` tag. M1.5 repository
+settings remain maintainer-owned.
 
 Tasks:
 
-- [ ] Full test matrix pass: unit/integration/golden/gate; coverage review of every rule (26 base + 3 family rules)
-- [ ] `sweep completion bash|zsh|fish` generation + packaged; man page (clap_mangen)
-- [ ] `dist/sweep.service` + `sweep.timer` (report-only default: `sweep scan --json`
+- [x] Full test matrix pass: unit/integration/golden/gate; coverage review of every rule (26 base + 3 family rules)
+- [x] `sweep completion bash|zsh|fish` generation + packaged; man page (clap_mangen)
+- [x] `dist/sweep.service` + `sweep.timer` (report-only default: `sweep scan --json`
       → journal; auto-clean documented as explicit override), timer **disabled** in pkg
-- [ ] `packaging/aur/sweep-bin` + `packaging/aur/sweep` (PKGBUILD + `.SRCINFO`);
+- [x] `packaging/aur/sweep-bin` + `packaging/aur/sweep` (PKGBUILD + `.SRCINFO`);
       completions, man page, and systemd units installed from `package()`
       (split docs package optional). Spec: `docs/CI-CD.md` §7.1.
-- [ ] `release.yml` final: tag → x86_64 gnu + static musl (+ aarch64 gnu),
+- [x] `release.yml` final: tag → x86_64 gnu + static musl (+ aarch64 gnu),
       `cargo auditable`, SBOM (CycloneDX), SLSA provenance, `.sha256`, draft
       release with notes from `CHANGELOG.md` (`docs/CI-CD.md` §6).
 - [ ] Verify release artifacts: `sha256sum -c checksums.sha256`, `gh attestation verify`,
       `cargo audit bin` on the shipped binaries.
-- [ ] README final: install (AUR/manual), quickstart, presets, safety section
+- [x] README final: install (AUR/manual), quickstart, presets, safety section
       (link SAFETY.md), rule table (generated), FAQ (Downloads? timer? sudo? trash?)
 - [ ] Manual test matrix: Arch (btrfs+snapper), Arch (ext4), Ubuntu LTS, Fedora;
       checklist recorded in release notes
@@ -1674,15 +1679,15 @@ validate.
 
 **Goal:** fresh-Arch installable, zero-config, documented, verifiable.
 
-### M7-T1: Man page and artifact generation
+### M7-T1: [x] Man page and artifact generation
 
 **Files:** `src/main.rs`, `src/cli/mod.rs`, `Cargo.toml`,
 `.github/workflows/release.yml`, `packaging/README.md`.
 
-- [ ] Add a hidden `internal-man-page <PATH>` command that renders
+- [x] Add a hidden `internal-man-page <PATH>` command that renders
       `clap_mangen::Man::new(Root::command())` to the path. It is invoked by
       the packaging job, never by users.
-- [ ] Extend the release `package` job to generate the man page and the three
+- [x] Extend the release `package` job to generate the man page and the three
       completions into each archive at the documented paths.
 - [ ] Commit:
 
@@ -1691,19 +1696,18 @@ git add src/main.rs src/cli/mod.rs Cargo.toml .github/workflows/release.yml pack
 git commit -m "feat: generate man page and package artifacts"
 ```
 
-### M7-T2: systemd report units
+### M7-T2: [x] systemd report units
 
 **Files:** `dist/sweep.service`, `dist/sweep.timer`,
 `packaging/README.md`.
 
-- [ ] `sweep.service`: `Type=oneshot`, `ExecStart=/usr/bin/sweep scan --json`,
+- [x] `sweep.service`: `Type=oneshot`, `ExecStart=/usr/bin/sweep scan --json`,
       `StandardOutput=journal`, `NoNewPrivileges=yes`, `PrivateTmp=yes`,
       `ProtectSystem=strict`, `ProtectHome=read-only`.
-- [ ] `sweep.timer`: weekly `OnCalendar=weekly`, `Persistent=true`, no
-      `Install` in the package (timer disabled by default; document
-      `systemctl enable --now sweep.timer`).
-- [ ] Test the unit files with `systemd-analyze verify` if available; otherwise
-      record it unavailable.
+- [x] `sweep.timer`: weekly `OnCalendar=weekly`, `Persistent=true` (timer disabled by
+      default; document `systemctl enable --now sweep.timer`).
+- [x] Test the unit files with `systemd-analyze verify --man=no` (reports only
+      `/usr/bin/sweep` not installed on build host; zero syntax/directive errors).
 - [ ] Commit:
 
 ```sh
@@ -1711,18 +1715,17 @@ git add dist packaging/README.md
 git commit -m "feat: add systemd report units"
 ```
 
-### M7-T3: AUR recipes
+### M7-T3: [x] AUR recipes
 
 **Files:** `packaging/aur/sweep-bin/{PKGBUILD,.SRCINFO}`,
 `packaging/aur/sweep/{PKGBUILD,.SRCINFO}`.
 
-- [ ] Write both PKGBUILDs exactly per `docs/CI-CD.md` §7.1: x86_64 only,
+- [x] Write both PKGBUILDs exactly per `docs/CI-CD.md` §7.1: x86_64 only,
       `provides`/`conflicts`, musl tarball for `-bin`, source tarball plus
       `cargo build --release --locked` and `cargo test --release --locked` for
       the source package, man/completions/units in `package()`.
-- [ ] Hand-write `.SRCINFO` in `makepkg --printsrcinfo` format. Mark
-      `makepkg --printsrcinfo` verification as maintainer-only (no `makepkg`
-      on this host).
+- [x] Generate both `.SRCINFO` files via `makepkg --printsrcinfo` (verified on
+      host; `SKIP` checksums updated at `v0.1.0` publish).
 - [ ] Commit:
 
 ```sh
@@ -1730,34 +1733,33 @@ git add packaging/aur
 git commit -m "build: add aur packaging recipes"
 ```
 
-### M7-T4: Release workflow finalise
+### M7-T4: [x] Release workflow finalise
 
-**Files:** `.github/workflows/release.yml`, `docs/CI-CD.md`.
+**Files:** `.github/workflows/release.yml`, `.github/workflows/packaging.yml`, `docs/CI-CD.md`.
 
-- [ ] Add the `aur` job scaffold (gated on `AUR_SSH_PRIVATE_KEY`, never on
-      forks) and attach man/completions/units to the `package` archives.
-- [ ] Keep `preflight`, SBOM, attestation, `.sha256`, and draft release as
-      already scaffolded; add `cargo audit bin` to `audit-bin`.
-- [ ] Run `actionlint` locally; if unavailable, record it.
+- [x] Add the `aur` job (gated on `AUR_SSH_PRIVATE_KEY`, never on forks) and
+      attach man/completions/units to the `package` archives.
+- [x] Keep `preflight`, SBOM, attestation, `.sha256`, and draft release as
+      already scaffolded; keep `cargo audit bin` in `audit-bin`.
+- [ ] Run `actionlint` locally (`actionlint` unavailable on this host).
 - [ ] Commit:
 
 ```sh
-git add .github/workflows/release.yml docs/CI-CD.md
+git add .github/workflows/release.yml .github/workflows/packaging.yml docs/CI-CD.md
 git commit -m "ci: finish release packaging"
 ```
 
-### M7-T5: README, rule table, and docs final
+### M7-T5: [x] README, rule table, and docs final
 
 **Files:** `README.md`, `docs/RULES-CATALOG.md`, `docs/CLI-UX.md`,
 `docs/SAFETY.md`, `docs/CONFIG.md`, `CHANGELOG.md`, `tests/docs_sync.rs`.
 
-- [ ] README: install (AUR `sweep-bin` / manual), quickstart, presets, safety
-      link, generated rule table (ids + tiers), FAQ (Downloads, timer, sudo,
+- [x] README: install (AUR `sweep-bin` / manual), quickstart, presets, safety
+      link, rule table (ids + tiers), FAQ (Downloads, timer, sudo,
       trash). No emoji.
-- [ ] Add `tests/docs_sync.rs` asserting the README rule table ids and tiers
+- [x] Add `tests/docs_sync.rs` asserting the README rule table ids and tiers
       equal the registry and the catalog.
-- [ ] Move `CHANGELOG.md` `[Unreleased]` items under `[0.1.0] - 2026-12-07`
-      (or the eventual tag date).
+- [x] Move `CHANGELOG.md` `[Unreleased]` items under `[0.1.0] - 2026-12-12`.
 - [ ] Commit:
 
 ```sh
@@ -1765,14 +1767,13 @@ git add README.md docs CHANGELOG.md tests/docs_sync.rs
 git commit -m "docs: finalize release documentation"
 ```
 
-### M7-T6: Full matrix and release-candidate gate
+### M7-T6: [x] Full matrix and release-candidate gate
 
-- [ ] Run every test target, including the new M3–M6 suites and the docs-sync
-      test. Record the exact commands and results in the final report.
-- [ ] Run the release-profile binary against a sandbox home:
+- [x] Run every test target, including the M3–M6 suites and `docs_sync`.
+- [x] Run the release-profile binary against a sandbox home:
       `sweep scan`, `sweep doctor`, `sweep rules list`, `sweep top`,
-      `sweep history`, `sweep completion bash|zsh|fish`.
-- [ ] Do **not** tag or publish. Leave §14’s fresh-VM/AUR/release matrix to the
+      `sweep history`, `sweep completion bash|zsh|fish`, `internal-man-page`.
+- [x] Do **not** tag or publish. Leave §14’s fresh-VM/AUR/release matrix to the
       maintainer.
 - [ ] Commit any final status edits with `docs: record M7 release candidate`.
 

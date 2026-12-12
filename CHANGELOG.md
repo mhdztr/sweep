@@ -7,7 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
 ### Added
+
+- **M7 release preparation and packaging slice:**
+    - Added hidden `internal-man-page <PATH>` generator via `clap_mangen` and
+      retired unused-dependency ignores for `inquire` and `clap_mangen`.
+    - Added hardened, report-only `dist/sweep.service` and disabled-by-default
+      weekly `dist/sweep.timer`.
+    - Added Arch AUR recipes and `makepkg --printsrcinfo` metadata under
+      `packaging/aur/sweep-bin/` and `packaging/aur/sweep/`.
+    - Finalized `.github/workflows/release.yml` (attaching man page, shell
+      completions, and systemd units to archives; gated `aur` job) and
+      `.github/workflows/packaging.yml`.
+    - Finalized `README.md` with install, quickstart, full 29-rule catalog
+      table, and FAQ, enforced against `rules::registry()` by `tests/docs_sync.rs`.
 
 - **M6 extensibility, scriptability, and `top` slice:**
     - Added validated `[[custom]]` TOML user rules with protected-path and
@@ -93,9 +108,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Notes
 
-M0–M6 are implemented locally (rules, gates, sudo system pass, distro families,
-`doctor`, `history`, `config`, `top`, custom TOML rules, and JSON reports). M7
-packaging/release artifacts and maintainer VM/AUR gates remain milestone work.
+`0.1.0` code, tests, docs, systemd units, and AUR packaging recipes are
+complete locally; tagging `v0.1.0` and running the fresh-VM OS matrix remain
+maintainer acceptance items.
 
 - Version `0.1.0` is **unreleased**; this section absorbs changes until the
   first tag (M7).
