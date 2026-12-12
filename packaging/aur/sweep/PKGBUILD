@@ -1,0 +1,54 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2034,SC2154
+# Maintainer: mhdztr <zakkithoriq@gmail.com>
+
+pkgname=sweep
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Advanced, safety-first storage cleaner for Linux'
+arch=('x86_64')
+url='https://github.com/mhdztr/sweep'
+license=('MIT')
+depends=('gcc-libs')
+makedepends=('cargo' 'rust')
+conflicts=('sweep-bin')
+source=("sweep-v${pkgver}-src.tar.gz::${url}/releases/download/v${pkgver}/sweep-v${pkgver}-src.tar.gz")
+# Updated from checksums.sha256 when v0.1.0 is published
+sha256sums=('SKIP')
+
+build() {
+  cd "${srcdir}/sweep-v${pkgver}" || return 1
+  cargo build --release --locked
+}
+
+check() {
+  cd "${srcdir}/sweep-v${pkgver}" || return 1
+  cargo test --release --locked
+}
+
+package() {
+  cd "${srcdir}/sweep-v${pkgver}" || return 1
+
+  install -Dm755 "target/release/sweep" "${pkgdir}/usr/bin/sweep"
+  install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 "README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+  install -Dm644 "CHANGELOG.md" "${pkgdir}/usr/share/doc/${pkgname}/CHANGELOG.md"
+
+  install -d "${pkgdir}/usr/share/man/man1"
+  ./target/release/sweep internal-man-page "${pkgdir}/usr/share/man/man1/sweep.1"
+
+  install -d "${pkgdir}/usr/share/bash-completion/completions"
+  ./target/release/sweep completion bash > "${pkgdir}/usr/share/bash-completion/completions/sweep"
+  chmod 644 "${pkgdir}/usr/share/bash-completion/completions/sweep"
+
+  install -d "${pkgdir}/usr/share/zsh/site-functions"
+  ./target/release/sweep completion zsh > "${pkgdir}/usr/share/zsh/site-functions/_sweep"
+  chmod 644 "${pkgdir}/usr/share/zsh/site-functions/_sweep"
+
+  install -d "${pkgdir}/usr/share/fish/vendor_completions.d"
+  ./target/release/sweep completion fish > "${pkgdir}/usr/share/fish/vendor_completions.d/sweep.fish"
+  chmod 644 "${pkgdir}/usr/share/fish/vendor_completions.d/sweep.fish"
+
+  install -Dm644 "dist/sweep.service" "${pkgdir}/usr/lib/systemd/system/sweep.service"
+  install -Dm644 "dist/sweep.timer" "${pkgdir}/usr/lib/systemd/system/sweep.timer"
+}

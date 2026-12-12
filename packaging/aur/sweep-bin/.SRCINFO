@@ -1,0 +1,13 @@
+pkgbase = sweep-bin
+	pkgdesc = Advanced, safety-first storage cleaner for Linux (prebuilt static binary)
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/mhdztr/sweep
+	arch = x86_64
+	license = MIT
+	provides = sweep
+	conflicts = sweep
+	source_x86_64 = https://github.com/mhdztr/sweep/releases/download/v0.1.0/sweep-v0.1.0-x86_64-unknown-linux-musl.tar.gz
+	sha256sums_x86_64 = SKIP
+
+pkgname = sweep-bin

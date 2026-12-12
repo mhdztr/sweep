@@ -1,0 +1,15 @@
+pkgbase = sweep
+	pkgdesc = Advanced, safety-first storage cleaner for Linux
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/mhdztr/sweep
+	arch = x86_64
+	license = MIT
+	makedepends = cargo
+	makedepends = rust
+	depends = gcc-libs
+	conflicts = sweep-bin
+	source = sweep-v0.1.0-src.tar.gz::https://github.com/mhdztr/sweep/releases/download/v0.1.0/sweep-v0.1.0-src.tar.gz
+	sha256sums = SKIP
+
+pkgname = sweep

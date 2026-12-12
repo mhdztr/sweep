@@ -1,0 +1,32 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2034,SC2154
+# Maintainer: mhdztr <zakkithoriq@gmail.com>
+
+pkgname=sweep-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Advanced, safety-first storage cleaner for Linux (prebuilt static binary)'
+arch=('x86_64')
+url='https://github.com/mhdztr/sweep'
+license=('MIT')
+depends=()
+provides=('sweep')
+conflicts=('sweep')
+source_x86_64=("${url}/releases/download/v${pkgver}/sweep-v${pkgver}-x86_64-unknown-linux-musl.tar.gz")
+# Updated from checksums.sha256 when v0.1.0 is published
+sha256sums_x86_64=('SKIP')
+
+package() {
+  local root="${srcdir}/sweep-v${pkgver}-x86_64-unknown-linux-musl"
+
+  install -Dm755 "${root}/sweep" "${pkgdir}/usr/bin/sweep"
+  install -Dm644 "${root}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 "${root}/README.md" "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+  install -Dm644 "${root}/CHANGELOG.md" "${pkgdir}/usr/share/doc/${pkgname}/CHANGELOG.md"
+  install -Dm644 "${root}/man/man1/sweep.1" "${pkgdir}/usr/share/man/man1/sweep.1"
+  install -Dm644 "${root}/share/bash-completion/completions/sweep" "${pkgdir}/usr/share/bash-completion/completions/sweep"
+  install -Dm644 "${root}/share/zsh/site-functions/_sweep" "${pkgdir}/usr/share/zsh/site-functions/_sweep"
+  install -Dm644 "${root}/share/fish/vendor_completions.d/sweep.fish" "${pkgdir}/usr/share/fish/vendor_completions.d/sweep.fish"
+  install -Dm644 "${root}/lib/systemd/system/sweep.service" "${pkgdir}/usr/lib/systemd/system/sweep.service"
+  install -Dm644 "${root}/lib/systemd/system/sweep.timer" "${pkgdir}/usr/lib/systemd/system/sweep.timer"
+}
