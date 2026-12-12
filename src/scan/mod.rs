@@ -273,14 +273,6 @@ fn clean_action_for(ctx: &Ctx, id: &str, info: &ScanInfo) -> Option<crate::rules
         "downloads" | "cache-deep" | "tmp-full" => {
             Some(CleanAction::DeletePaths(info.candidates.clone()))
         }
-        id if let Some(custom) = ctx.config.custom.iter().find(|rule| rule.id == id) => {
-            let paths = CleanAction::DeletePaths(info.candidates.clone());
-            Some(if custom.sudo {
-                CleanAction::Sudo(Box::new(paths))
-            } else {
-                paths
-            })
-        }
         "pkgcache-zero" => {
             let root = ctx.var_cache_root.join("pacman/pkg");
             let spec = if crate::rules::command_exists("paccache") {
@@ -326,7 +318,19 @@ fn clean_action_for(ctx: &Ctx, id: &str, info: &ScanInfo) -> Option<crate::rules
             ]))))
         }
         "snapshots-report" => None,
-        _ => None,
+        other => ctx
+            .config
+            .custom
+            .iter()
+            .find(|rule| rule.id == other)
+            .map(|custom| {
+                let paths = CleanAction::DeletePaths(info.candidates.clone());
+                if custom.sudo {
+                    CleanAction::Sudo(Box::new(paths))
+                } else {
+                    paths
+                }
+            }),
     }
 }
 
