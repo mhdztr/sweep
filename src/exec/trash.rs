@@ -126,16 +126,21 @@ fn move_noreplace(source: &Path, destination: &Path) -> io::Result<()> {
         .map_err(|_| io::Error::other("source path contains a NUL byte"))?;
     let destination_c = CString::new(destination.as_os_str().as_bytes())
         .map_err(|_| io::Error::other("trash path contains a NUL byte"))?;
+    // Linux ABI constant for renameat2(2); defined explicitly so glibc and
+    // musl builds stay identical across architectures.
+    const RENAME_NOREPLACE: libc::c_uint = 1;
     // SAFETY: both C strings are NUL-terminated and remain alive for the call;
-    // renameat2 accesses only the named paths and RENAME_NOREPLACE prevents
-    // overwriting an existing trash entry.
+    // SYS_renameat2 accesses only the named paths and RENAME_NOREPLACE prevents
+    // overwriting an existing trash entry. Using syscall(2) directly works on
+    // both glibc and musl (musl omits the renameat2 wrapper symbol).
     let result = unsafe {
-        libc::renameat2(
+        libc::syscall(
+            libc::SYS_renameat2,
             libc::AT_FDCWD,
             source_c.as_ptr(),
             libc::AT_FDCWD,
             destination_c.as_ptr(),
-            libc::RENAME_NOREPLACE,
+            RENAME_NOREPLACE,
         )
     };
     if result == 0 {
@@ -278,5 +283,25 @@ mod tests {
             total,
             copy_size
         ));
+    }
+
+    #[test]
+    fn move_noreplace_moves_file_and_refuses_to_overwrite_existing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let src_a = dir.path().join("src_a");
+        let src_b = dir.path().join("src_b");
+        let dst = dir.path().join("dst");
+
+        fs::write(&src_a, b"first").expect("write src_a");
+        fs::write(&src_b, b"second").expect("write src_b");
+
+        move_noreplace(&src_a, &dst).expect("initial move_noreplace succeeds");
+        assert!(!src_a.exists());
+        assert_eq!(fs::read(&dst).expect("read dst"), b"first");
+
+        let err = move_noreplace(&src_b, &dst).expect_err("refuses to overwrite existing dst");
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&dst).expect("dst preserved"), b"first");
+        assert_eq!(fs::read(&src_b).expect("src_b preserved"), b"second");
     }
 }
