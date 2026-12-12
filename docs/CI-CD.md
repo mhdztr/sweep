@@ -254,7 +254,14 @@ on:
 
 Nothing runs on ordinary pushes. A dry run exercises the full matrix, produces
 artifacts as workflow artifacts, and skips `gh release create`. On a dry run the
-tag/version preflight checks are skipped; only the build and attest steps run.
+tag/version preflight checks are skipped; only the build, package, audit, and
+attestation steps run.
+
+**Implementation note (dry-run DAG conditions):** `package`, `audit-bin`, and
+`attest` use `always() && !cancelled() && needs.<upstream>.result == 'success'`
+so skipping `preflight` on `workflow_dispatch` does not transitively skip them
+via GitHub Actions' implicit `success()`. `publish` also depends on
+`audit-bin` so any binary audit failure blocks draft release creation.
 
 ### 6.2 Jobs
 

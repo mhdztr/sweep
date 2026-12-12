@@ -117,6 +117,9 @@ jobs:
 
   package:
     needs: [build]
+    # Explicit status check so skipping `preflight` on dry runs does not
+    # transitively skip downstream dry-run jobs via implicit `success()`.
+    if: always() && !cancelled() && needs.build.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -212,6 +215,7 @@ jobs:
     # Proves the strip = "debuginfo" decision keeps auditable metadata alive
     # (CI-CD.md §7.2, decision H): audits the musl binary that ships.
     needs: [build]
+    if: always() && !cancelled() && needs.build.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -229,6 +233,7 @@ jobs:
 
   attest:
     needs: [package]
+    if: always() && !cancelled() && needs.package.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -248,7 +253,7 @@ jobs:
     # Tag push only: skipped on dry runs, so a dry run publishes nothing.
     # `environment: release` should get a required reviewer in repo settings
     # (CI-CD.md §6.4) — that config is manual, GitHub-side.
-    needs: [preflight, package, attest, sbom]
+    needs: [preflight, package, audit-bin, attest, sbom]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
