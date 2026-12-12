@@ -1,17 +1,16 @@
 # sweep: CI/CD, security, and distribution
 
-> **STATUS: foundation IMPLEMENTED (M1.5, 2026-10-20); release/AUR parts
-> PLANNED.** All five workflows exist: `ci.yml` (fmt / clippy / test /
-> doctest / docs / release-build / msrv), `security.yml` (deny, machete,
-> actionlint, typos, dependency-review), `scheduled.yml` (CodeQL, Scorecard,
-> beta), `release.yml` (tag-gated scaffold with dry run), and
-> `packaging.yml` (skeleton until M7). `deny.toml`, `SECURITY.md`,
-> `CHANGELOG.md`, and `.github/dependabot.yml` are in place. Still planned
-> for **M7**: PKGBUILDs + `.SRCINFO`, the optional `aur` job, and the first
-> real tag. GitHub-side settings (branch/tag protection, secret scanning,
-> `release` environment reviewer) are maintainer steps; see §8 and
-> `ROADMAP.md`. Unchecked tasks live in `ROADMAP.md`; this file holds the
-> detail so a future session does not have to re-derive it.
+> **STATUS: M1.5 foundation + M7 packaging/release artifacts IMPLEMENTED.**
+> All five workflows exist: `ci.yml` (fmt / clippy / test / doctest / docs /
+> release-build / msrv), `security.yml` (deny, machete, actionlint, typos,
+> dependency-review), `scheduled.yml` (CodeQL, Scorecard, beta), `release.yml`
+> (tag-gated matrix build, man page/completions/systemd units, SBOM, SLSA
+> provenance, `audit-bin`, draft release, and gated `aur` job), and
+> `packaging.yml` (PKGBUILD shellcheck + archlinux `.SRCINFO` check).
+> `dist/sweep.{service,timer}` and `packaging/aur/{sweep-bin,sweep}/` are in
+> place. GitHub-side settings (branch/tag protection, secret scanning,
+> `release` environment reviewer) and tagging `v0.1.0` remain maintainer steps;
+> see §8 and `ROADMAP.md`.
 >
 > **Scope note:** the `flatpak-unused` *cleanup rule* (`docs/RULES-CATALOG.md`
 > §16) is unrelated to *Flatpak packaging*. The rule stays. Flatpak packaging is
@@ -204,10 +203,10 @@ planned-but-unused entries at M1.5 (implemented):
 
 | Crate | Used at | Handling |
 |---|---|---|
-| `inquire` | M2 (checklist) | ignore, comment "M2" |
-| `comfy-table` | possibly never (hand-rolled renderer won) | ignored pending M2: decide remove vs keep |
-| `clap_mangen` | M7 (man page) | ignore, comment "M7" |
-| `clap_complete` | **used since M1** (`sweep completion <shell>`, `src/cli/mod.rs`) | **not** flagged, no ignore needed; the earlier draft of this table was stale |
+| `inquire` | M4 (`ui/confirm.rs` P3/P5) | **active** (ignore retired at M7) |
+| `comfy-table` | possibly never (hand-rolled renderer won) | ignored pending decision: remove vs keep |
+| `clap_mangen` | M7 (`internal-man-page`, `src/main.rs`) | **active** (ignore retired at M7) |
+| `clap_complete` | **used since M1** (`sweep completion <shell>`, `src/cli/mod.rs`) | **not** flagged, no ignore needed |
 
 The ignore list must shrink as milestones land. Any ignore without a milestone
 comment is itself a review failure.

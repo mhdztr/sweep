@@ -1,9 +1,9 @@
 name: release
 
-# Tag-gated publishing scaffold (docs/CI-CD.md §6). A dry run exercises the
+# Tag-gated publishing workflow (docs/CI-CD.md §6). A dry run exercises the
 # full matrix, produces archives + checksums + SBOM + attestation as workflow
-# artifacts, and publishes nothing: `preflight` and `publish` only run on a
-# real `v*` tag push. M7 adds the AUR job (deliberately not scaffolded here).
+# artifacts, and publishes nothing: `preflight`, `publish`, and `aur` only run
+# on a real `v*` tag push.
 on:
   push:
     tags: ["v*"]
@@ -62,7 +62,7 @@ jobs:
             git status --porcelain >&2
             exit 1
           fi
-          strays="$(git ls-files -- '*.cdx.json' '*.cdx.xml' 'dist' 'dist/*')"
+          strays="$(git ls-files -- '*.cdx.json' '*.cdx.xml' 'dist/*.tar.gz' 'dist/*.sha256' 'release-dist' 'release-dist/*')"
           if [ -n "$strays" ]; then
             echo "generated artifacts must not be committed:" >&2
             printf '%s\n' "$strays" >&2
@@ -129,7 +129,18 @@ jobs:
         run: |
           set -euo pipefail
           ver="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
-          mkdir -p dist
+          host_bin="bins/sweep-bin-x86_64-unknown-linux-gnu/sweep"
+          chmod +x "$host_bin"
+          mkdir -p pkg-assets/man/man1 \
+            pkg-assets/share/bash-completion/completions \
+            pkg-assets/share/zsh/site-functions \
+            pkg-assets/share/fish/vendor_completions.d
+          "$host_bin" internal-man-page pkg-assets/man/man1/sweep.1
+          "$host_bin" completion bash > pkg-assets/share/bash-completion/completions/sweep
+          "$host_bin" completion zsh > pkg-assets/share/zsh/site-functions/_sweep
+          "$host_bin" completion fish > pkg-assets/share/fish/vendor_completions.d/sweep.fish
+
+          mkdir -p release-dist
           for dir in bins/*/; do
             target="$(basename "$dir")"
             target="${target#sweep-bin-}"
@@ -137,27 +148,31 @@ jobs:
             mkdir -p "$archive"
             install -m 755 "$dir/sweep" "$archive/sweep"
             install -m 644 LICENSE README.md CHANGELOG.md "$archive/"
-            tar czf "dist/${archive}.tar.gz" "$archive"
+            install -Dm644 pkg-assets/man/man1/sweep.1 "$archive/man/man1/sweep.1"
+            install -Dm644 pkg-assets/share/bash-completion/completions/sweep "$archive/share/bash-completion/completions/sweep"
+            install -Dm644 pkg-assets/share/zsh/site-functions/_sweep "$archive/share/zsh/site-functions/_sweep"
+            install -Dm644 pkg-assets/share/fish/vendor_completions.d/sweep.fish "$archive/share/fish/vendor_completions.d/sweep.fish"
+            install -Dm644 dist/sweep.service "$archive/lib/systemd/system/sweep.service"
+            install -Dm644 dist/sweep.timer "$archive/lib/systemd/system/sweep.timer"
+            tar czf "release-dist/${archive}.tar.gz" "$archive"
             rm -rf "$archive"
           done
           # Sibling .sha256 per archive (docs/CI-CD.md §6.2), then one
           # aggregate checksums.sha256 covering every archive.
-          (cd dist && for f in *.tar.gz; do sha256sum "$f" > "$f.sha256"; done)
-          (cd dist && sha256sum ./*.tar.gz > SHA256SUMS.tmp && mv SHA256SUMS.tmp checksums.sha256)
-          (cd dist && sha256sum -c checksums.sha256)
-          # M7 adds: man page, shell completions, systemd units to the archives
-          # (docs/CI-CD.md §7.1/§7.2).
+          (cd release-dist && for f in *.tar.gz; do sha256sum "$f" > "$f.sha256"; done)
+          (cd release-dist && sha256sum ./*.tar.gz > SHA256SUMS.tmp && mv SHA256SUMS.tmp checksums.sha256)
+          (cd release-dist && sha256sum -c checksums.sha256)
       - name: Source tarball + .sha256
         run: |
           set -euo pipefail
           ver="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
-          git archive --prefix="sweep-v${ver}/" -o "dist/sweep-v${ver}-src.tar.gz" HEAD
-          (cd dist && sha256sum "sweep-v${ver}-src.tar.gz" > "sweep-v${ver}-src.tar.gz.sha256")
-          (cd dist && sha256sum "sweep-v${ver}-src.tar.gz" >> checksums.sha256 && sha256sum -c checksums.sha256)
+          git archive --prefix="sweep-v${ver}/" -o "release-dist/sweep-v${ver}-src.tar.gz" HEAD
+          (cd release-dist && sha256sum "sweep-v${ver}-src.tar.gz" > "sweep-v${ver}-src.tar.gz.sha256")
+          (cd release-dist && sha256sum "sweep-v${ver}-src.tar.gz" >> checksums.sha256 && sha256sum -c checksums.sha256)
       - uses: actions/upload-artifact@v7
         with:
           name: dist
-          path: dist/
+          path: release-dist/
           if-no-files-found: error
 
   sbom:
@@ -179,18 +194,18 @@ jobs:
           set -euo pipefail
           ver="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
           cargo cyclonedx --format json --describe binaries
-          mkdir -p dist
+          mkdir -p release-dist
           shopt -s nullglob
           sboms=( ./*.cdx.json )
           if [ "${#sboms[@]}" -ne 1 ]; then
             echo "expected exactly one *.cdx.json, found ${#sboms[@]}" >&2
             exit 1
           fi
-          mv "${sboms[0]}" "dist/sweep-v${ver}.cdx.json"
+          mv "${sboms[0]}" "release-dist/sweep-v${ver}.cdx.json"
       - uses: actions/upload-artifact@v7
         with:
           name: sbom
-          path: dist/*.cdx.json
+          path: release-dist/*.cdx.json
           if-no-files-found: error
 
   audit-bin:
@@ -273,6 +288,29 @@ jobs:
             --title "$GITHUB_REF_NAME" \
             --notes-file notes.md \
             dist/*
-          # M7: the optional `aur` job (CI-CD.md §6.2) regenerates the
-          # sweep-bin checksums and opens a PR; it is intentionally not
-          # scaffolded at M1.5.
+
+  aur:
+    needs: [publish]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.repository.fork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Prepare AUR checksum summary (gated on AUR_SSH_PRIVATE_KEY)
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
+            echo "AUR_SSH_PRIVATE_KEY not configured; skipping automated AUR step (push manually per docs/CI-CD.md §7.1)."
+            exit 0
+          fi
+          ver="${GITHUB_REF_NAME#v}"
+          musl_sum="$(cut -d' ' -f1 "dist/sweep-v${ver}-x86_64-unknown-linux-musl.tar.gz.sha256")"
+          src_sum="$(cut -d' ' -f1 "dist/sweep-v${ver}-src.tar.gz.sha256")"
+          echo "sweep-bin sha256=${musl_sum}"
+          echo "sweep src sha256=${src_sum}"

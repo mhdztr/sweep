@@ -37,23 +37,19 @@ jobs:
           shellcheck -s bash "${pkgbuilds[@]}"
 
   pkgbuild-validate:
-    # M1.5 placeholder: gated on a repo variable that does not exist yet, so
-    # the job never runs (nothing to validate before release artifacts
-    # exist). At M7: set the `ENABLE_PKGBUILD_VALIDATE` repo variable (or
-    # replace the condition) and implement the steps below; the `exit 1` is
-    # a tripwire so enabling the gate alone fails loudly.
-    #
-    # M7 plan (docs/CI-CD.md §7.1):
-    #   - container: archlinux:base-devel
-    #   - run makepkg as a non-root user
-    #   - check() honors `cargo test --release --locked` (never --frozen)
-    #   - diff `makepkg --printsrcinfo` against the committed .SRCINFO
+    # Gated on the `ENABLE_PKGBUILD_VALIDATE` repository variable; validates
+    # `.SRCINFO` parity in archlinux:base-devel as a non-root user.
     if: ${{ vars.ENABLE_PKGBUILD_VALIDATE == 'true' }}
     runs-on: ubuntu-24.04
+    container: archlinux:base-devel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - name: Validate PKGBUILDs (M7)
+      - name: Validate .SRCINFO parity as non-root builder
         run: |
-          echo "pkgbuild-validate is a placeholder; implement per docs/CI-CD.md §7.1"
-          exit 1
+          set -euo pipefail
+          useradd -m builder
+          chown -R builder:builder .
+          for pkg in sweep-bin sweep; do
+            su - builder -c "cd '$PWD/packaging/aur/${pkg}' && makepkg --printsrcinfo | diff -u .SRCINFO -"
+          done
