@@ -281,18 +281,18 @@ Tasks:
 
 - [x] `rules/custom.rs`: `[[custom]]` TOML rules (validation per ARCHITECTURE §10/§T7)
 - [x] `sweep config init|path|edit` (+`--force`), annotated template, CONFIG.md finalized
-- [ ] Full config surface: `[scan].exclude_paths`, `[presets]`, per-rule keys all honored;
+- [x] Full config surface: `[scan].exclude_paths`, `[presets]`, per-rule keys all honored;
       precedence tests (flag > env > config > default)
-- [ ] `sweep top` (dirs/files/depth/min-size/limit/path, mount-bounded, `--json`)
-- [ ] `--json` completeness: clean/top/history + schema docs (`docs/JSON-SCHEMAS.md`)
-- [ ] Unknown-rule suggestions (edit distance), error catalog messages from CLI-UX §5
-- [ ] Perf pass: walker benchmarks (`criterion` optional), scan memoization within run
-- [ ] Tests: custom rule happy/sad paths, precedence matrix, top output golden
+- [x] `sweep top` (dirs/files/depth/min-size/limit/path, mount-bounded, `--json`)
+- [x] `--json` completeness: clean/top/history + schema docs (`docs/JSON-SCHEMAS.md`)
+- [x] Unknown-rule suggestions (edit distance), error catalog messages from CLI-UX §5
+- [x] Perf pass: walker benchmarks (`#[ignore]` test), bounded scan memoization within run
+- [x] Tests: custom rule happy/sad paths, precedence matrix, top output golden
 
 **Acceptance gate:**
 
-- A TOML-only rule appears in checklist and cleans correctly (integration test).
-- Every error string in CLI-UX §5 exists verbatim (snapshot).
+- [x] A TOML-only rule appears in checklist and cleans correctly (integration test).
+- [x] Every error string in CLI-UX §5 exists verbatim (verified by test).
 
 ## M7: Ship (v0.1.0)
 
@@ -1555,18 +1555,18 @@ git add src/cli/config.rs src/main.rs assets/config.toml tests/m6_config.rs docs
 git commit -m "feat: add config management commands"
 ```
 
-### M6-T3: Full config surface and precedence
+### M6-T3: [x] Full config surface and precedence
 
 **Files:** `src/config.rs`, `src/ctx.rs`, `src/scan/walker.rs`,
 `tests/m6_config.rs`.
 
-- [ ] Honor `[scan].exclude_paths` in every walker (`WalkOptions.exclude`),
+- [x] Honor `[scan].exclude_paths` in every walker (`WalkOptions.exclude`),
       canonicalising under `ctx.home` and refusing protected roots.
-- [ ] Verify every per-rule key is read where the catalog says; add a
+- [x] Verify every per-rule key is read where the catalog says; add a
       precedence matrix test: flag > env > config > default for preset,
       keep-days, trash, color, unicode. Serialize env tests with the existing
       `ENV_LOCK` pattern.
-- [ ] Add typo suggestions for unknown `[rules.<id>]` using the same edit
+- [x] Add typo suggestions for unknown `[rules.<id>]` using the same edit
       distance as M6-T5.
 - [ ] Commit:
 
@@ -1575,15 +1575,15 @@ git add src/config.rs src/ctx.rs src/scan/walker.rs tests/m6_config.rs
 git commit -m "feat: honor the full config surface"
 ```
 
-### M6-T4: `sweep top`
+### M6-T4: [x] `sweep top`
 
 **Files:** `src/scan/top.rs`, `src/cli/top.rs`, `src/main.rs`,
-`src/report.rs`, `tests/m6_top.rs`, `tests/snapshots/top.snap`.
+`src/report.rs`, `tests/m6_top.rs`, `tests/snapshots/m6_top__top_table_snapshot_matches_golden.snap`.
 
-- [ ] **Step 1: Tests** for dirs vs files mode, `--depth`, `--min-size`,
+- [x] **Step 1: Tests** for dirs vs files mode, `--depth`, `--min-size`,
       `--limit`, `--json`, mount-bounded walk, and an empty result
       (`nothing ≥ 100 MiB found`, exit 0).
-- [ ] **Step 2: Implement** a bounded walker that sums direct children, sorts
+- [x] **Step 2: Implement** a bounded walker that sums direct children, sorts
       by bytes, truncates to `limit`, and reports `{path, bytes, files?, depth}`.
       Resolve `~` through `ctx.home`; never follow symlinks; never cross mounts
       unless `[scan].follow_mounts`.
@@ -1594,15 +1594,15 @@ git add src/scan/top.rs src/cli/top.rs src/main.rs src/report.rs tests
 git commit -m "feat: add top report"
 ```
 
-### M6-T5: Error catalog and suggestions
+### M6-T5: [x] Error catalog and suggestions
 
 **Files:** `src/cli/clean.rs`, `src/cli/mod.rs`, `src/config.rs`,
 `tests/m6_config.rs`, `tests/cli_smoke.rs`.
 
-- [ ] Add `fn closest_rule(input: &str) -> Option<&'static str>` using
+- [x] Add `fn closest_rule(input: &str) -> Option<&'static str>` using
       Levenshtein distance with a threshold of 3; copy exactly:
       `error: unknown rule 'bogus'; did you mean 'trash'?`
-- [ ] Add a snapshot test that every string in `docs/CLI-UX.md` §5 exists
+- [x] Add a test that every string in `docs/CLI-UX.md` §5 exists
       verbatim in the source, and that the config unknown-section message
       includes the suggestion.
 - [ ] Commit:
@@ -1612,18 +1612,18 @@ git add src/cli src/config.rs tests
 git commit -m "feat: suggest unknown rule ids"
 ```
 
-### M6-T6: Clean/top/history JSON
+### M6-T6: [x] Clean/top/history JSON
 
 **Files:** `src/report.rs`, `src/cli/clean.rs`, `src/cli/top.rs`,
 `src/cli/history.rs`, `tests/m6_json.rs`, `docs/JSON-SCHEMAS.md`.
 
-- [ ] Add `CleanReport`, `TopReport`, `HistoryReport`; keep the top-level
+- [x] Add `CleanReport`, `TopReport`, `HistoryReport`; keep the top-level
       `version`/`kind` contract and the documented field order. Clean JSON is
       allowed only in the scripted flow; interactive + `--json` keeps the exact
       refusal copy.
-- [ ] Ensure human output goes to stderr when `--json` is set and stdout
+- [x] Ensure human output goes to stderr when `--json` is set and stdout
       contains exactly one JSON document.
-- [ ] Snapshot each report against a deterministic fixture; update
+- [x] Snapshot each report against a deterministic fixture; update
       `docs/JSON-SCHEMAS.md` with the v1 changelog table.
 - [ ] Commit:
 
@@ -1632,29 +1632,34 @@ git add src/report.rs src/cli tests docs/JSON-SCHEMAS.md
 git commit -m "feat: complete json reports"
 ```
 
-### M6-T7: Performance pass
+### M6-T7: [x] Performance pass
 
-**Files:** `src/scan/mod.rs`, `src/rules/mod.rs`, `benches/scan.rs` (optional),
+**Files:** `src/scan/mod.rs`, `src/rules/mod.rs`, `tests/scan_walker.rs`,
 `ROADMAP.md`.
 
-- [ ] Measure before changing: run `sweep scan` three times on a fixture home
-      and record wall time in the commit message.
-- [ ] Add only bounded memoization: a per-run `Mutex<HashMap<(PathBuf,
-SystemTime), WalkStats>>` for identical roots; skip it when the key set
-      is empty. Do not add a persistent cache (v0.1 contract).
-- [ ] Add a `criterion` bench only if the dev-dependency cost is accepted;
-      otherwise keep the measurement as a `#[ignore]` test and document it.
+- [x] Measure before changing: ran release `sweep scan --json` three times on a
+      500-file sandbox fixture (615.18 ms, 710.80 ms, 611.15 ms; external probe
+      spawns dominate wall time).
+- [x] Add only bounded memoization: a per-run `Mutex<HashMap<(PathBuf,
+      Option<SystemTime>, bool), WalkStats>>` (`walk_cache`, capped at 256) for
+      identical unpruned/ungated roots; do not add a persistent cache (v0.1 contract).
+      Post-change 3x release `sweep scan --json` on the same fixture shape:
+      975.27 ms, 838.05 ms, 851.58 ms (process wall time dominated by external
+      command probes; in-process `walk_cached` unit tests verify repeated
+      unpruned walks reuse cached results without colliding with pruned walks).
+- [x] Keep the walker measurement as an `#[ignore]` test in
+      `tests/scan_walker.rs` without adding a `criterion` dev-dependency.
 - [ ] Commit:
 
 ```sh
-git add src/scan src/rules benches ROADMAP.md
+git add src/scan src/rules tests/scan_walker.rs ROADMAP.md
 git commit -m "perf: memoize repeated scan roots"
 ```
 
-### M6-T8: M6 tests and docs
+### M6-T8: [x] M6 tests and docs
 
-- [ ] Run `m6_custom`, `m6_config`, `m6_top`, `m6_json`, `cli_smoke`.
-- [ ] Tick M6 in `ROADMAP.md`; update `docs/CONFIG.md`,
+- [x] Run `m6_custom`, `m6_config`, `m6_top`, `m6_json`, `cli_smoke`.
+- [x] Tick M6 in `ROADMAP.md`; update `docs/CONFIG.md`,
       `docs/JSON-SCHEMAS.md`, `docs/CLI-UX.md` §2.1/§2.3/§2.4/§5,
       `docs/ARCHITECTURE.md` §10, `CHANGELOG.md`.
 - [ ] Commit `docs: record M6 extensibility status`.

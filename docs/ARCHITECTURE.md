@@ -53,7 +53,8 @@ a `sweep-lib` ever becomes useful). Edition: latest stable Rust. MSRV: stable �
 │   │   ├── steam.rs         # steam-shader
 │   │   └── custom.rs        # CustomRule from TOML [[custom]]
 │   ├── scan/
-│   │   ├── mod.rs           # run_registry(): detect → scan all → Vec<RuleResult>
+│   │   ├── mod.rs           # run_registry(): detect → scan all → Vec<RuleResult> + walk cache
+│   │   ├── top.rs           # bounded dirs/files disk-usage walker for `sweep top`
 │   │   ├── walker.rs        # jwalk walker: symlink-safe, mount-bounded, exclusions,
 │   │   │                    #   mtime tracking, progress callback, cancellation token
 │   │   └── fsinfo.rs        # statvfs totals/free, mount table, fstype detection
@@ -191,15 +192,14 @@ main:
             ui::summary(report); exit(report.exit_hint)
 ```
 
-**M2 wiring status:** `Commands::Clean` runs `scan::run_with_candidates` ->
-`--only`/`--exclude` filter (validated against `rules::registry()` before
-scanning) -> `Selection::new`. Interactive mode then runs the checklist and P1
-gate; scripted mode (`--yes`/`--no-prompt`) takes preset-selected safe rows
-without a TTY. Selected rows become a `Plan` from full eligible candidate paths,
-then execute sequentially or stop at dry-run. Real runs lock, delete, write an
-action log, append history, and print a summary. Abort is exit 2, empty accept
-is exit 0, and execution errors return exit 3. Clean JSON, trash mode,
-destructive rules, and sudo items remain deferred.
+**M6 wiring status:** `Commands::Clean` runs `scan::run_with_candidates` ->
+`--only`/`--exclude` filter (validated with edit-distance suggestions against
+`rules::scan_registry_with_custom(&ctx.config.custom)` before scanning) ->
+`Selection::new_with_presets`. Interactive mode runs P6/P2/P1/P3/P5/P4 gates;
+scripted mode (`--yes`/`--no-prompt`) executes safe/caution selections without
+a TTY (destructive rules require `--i-know-what-im-doing`) and supports
+`--json` (`CleanReport`). `sweep top`, `sweep history`, `sweep doctor`, and
+`sweep config init|path|edit` are wired and complete.
 
 **Clean flow detail:**
 

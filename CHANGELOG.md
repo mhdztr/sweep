@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **M6 extensibility, scriptability, and `top` slice:**
+    - Added validated `[[custom]]` TOML user rules with protected-path and
+      sudo-allowlist checks.
+    - Added `sweep config init|path|edit`, annotated `assets/config.toml`
+      template, `[scan].exclude_paths` / `[scan].follow_mounts`, `[general]`
+      `color`/`unicode`/`trash_instead_of_delete` precedence, and per-rule
+      toggles across destructive and distro-family rules.
+    - Added `sweep top` (`--path`, `--dir`, `--file`, `--depth`, `--min-size`,
+      `--limit`, `--json`, mount-bounded, symlink-safe).
+    - Added unknown-rule Levenshtein/prefix suggestions (`did you mean '...'?`)
+      and aligned CLI-UX §5 error/warning diagnostics.
+    - Completed `CleanReport`, `TopReport`, and `HistoryReport` JSON outputs
+      (scripted `clean --json`, single-document stdout discipline).
+    - Added bounded per-run memoization (`ScanService::walk_cached`) for
+      repeated unpruned/ungated walks.
+
 - **M5 system pass and environment slice:**
     - Added a 0600, digest-checked sudo plan protocol, hidden privileged child,
       P4 elevation prompt, pkexec fallback, and batched result merging.
@@ -77,9 +93,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Notes
 
-The M2 safe tier is complete and M3 caution-rule actions are complete. Clean
-JSON, destructive gates, the sudo system pass, `top`, `history`, and `doctor`
-remain milestone work.
+M0–M6 are implemented locally (rules, gates, sudo system pass, distro families,
+`doctor`, `history`, `config`, `top`, custom TOML rules, and JSON reports). M7
+packaging/release artifacts and maintainer VM/AUR gates remain milestone work.
 
 - Version `0.1.0` is **unreleased**; this section absorbs changes until the
   first tag (M7).

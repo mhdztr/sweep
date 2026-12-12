@@ -42,17 +42,13 @@ tokens. Every string here is what ships (golden snapshots enforce it).
 > `FORCE_COLOR` / `TERM=dumb` (resolved by `should_color()`, see
 > `docs/ARCHITECTURE.md` §7 and the env table in CLI-UX §7).
 
-> **M2 note: `sweep clean` executes all 11 safe rules.** User coredumps appear as
-> a separate caution-tier row, unchecked by default, with a per-rule P2 prompt
-> if selected. Interactive runs show the §3 checklist and P1 summary gate
-> (`ui/confirm.rs`) before proceeding; overriding a running-app guard also
-> requires P6. `--yes` or `--no-prompt` selects the
-> preset without a TTY. `--only`/`--exclude` filter scan results before selection
-> (exclude wins) and reject unknown ids. `--dry-run` prints candidate samples
-> without changing files or state. `--trash` stages supported paths in the XDG
-> trash and reports item counts, not freed space; the existing trash rule and
-> user-journal vacuum cannot themselves be staged. Clean `--json`, destructive
-> rules, and sudo execution remain deferred.
+> **M6 status:** `sweep clean` executes safe, caution, destructive, and validated
+> custom TOML rules with P1–P6 gates and a batched sudo system pass. Scripted
+> `--yes`/`--no-prompt` flows support `--json` (`CleanReport`); interactive
+> `--json` remains refused (`error: --json requires --yes/--only/--preset
+> non-interactive flow`). Unknown `--only`/`--exclude` rule IDs suggest close
+> matches (`did you mean '<id>'?`). `sweep top`, `sweep history`, `sweep doctor`,
+> and `sweep config init|path|edit` are implemented.
 
 Hidden internal: `internal-system-pass <PLAN_PATH>` (documented in SAFETY §7).
 
@@ -123,28 +119,23 @@ progress → summary card → history append.
 
 > **Implementation status:** the interactive path runs the §3 checklist, then
 > P6 and per-rule P2 confirmations as needed, followed by the P1 summary gate
-> (`ui/confirm.rs`) using raw mode with signal handling. P1/P2 only proceed on
-> literal `y`/`Y`; Enter, Esc, `q`/`Q`, Ctrl-C, EOF, or any other input aborts
-> with `aborted, nothing was deleted` (exit 2). Scripted safe mode (`--yes` or
-> `--no-prompt`) skips the TTY and P1 prompt, takes preset-selected rows, and
-> records acknowledgments only for selected caution rows. `[presets.<name>]`
-> include/exclude lists can override selection defaults; exclusions win, and
-> confirmation and lock gates remain in force. Scripted mode rejects included
-> guarded rows because it cannot perform P6. Both paths build
-> a plan from full eligible scan candidates, not the 20 display samples, and
-> write a summary plus history/logs for a real run. `--dry-run` prints up to 20
-> candidates per rule and an argv-shaped preview, then leaves the filesystem
-> and state unchanged. An empty selection prints `nothing selected, exiting`
-> (exit 0); clean JSON remains refused (exit 1); destructive and sudo items
-> are rejected by plan validation. Caution items are also rejected unless
-> their P2 acknowledgment is recorded in the plan. P1 copy distinguishes
-> permanent deletion from staging. `flatpak-unused`, `docker`, and `podman`
-> remain preview-only until their cleanup handlers are implemented. `--trash`
-> stages eligible files and
-> symlinks in XDG trash, except the trash and journal-vacuum rules, and reports
-> staged counts separately from reclaimed bytes. `--only`/`--exclude` are
-> applied before `Selection::new` and validated against the registry
-> (`error: unknown rule '<id>'`, exit 1).
+> (`ui/confirm.rs`), typed `PURGE` (P3), volume confirmation (P5), and batched
+> sudo pass (P4). P1/P2 only proceed on literal `y`/`Y`; Enter, Esc, `q`/`Q`,
+> Ctrl-C, EOF, or any other input aborts with `aborted, nothing was deleted`
+> (exit 2). Scripted mode (`--yes` or `--no-prompt`) skips the TTY and P1/P2
+> prompts, takes preset-selected non-destructive rows, supports `--json`
+> (`CleanReport` on stdout), and leaves destructive rules gated behind
+> `--i-know-what-im-doing`. `[presets.<name>]` include/exclude lists override
+> selection defaults; exclusions win, and confirmation/lock gates remain in
+> force. Both paths build plans from full eligible scan candidates, not the 20
+> display samples. `--dry-run` prints up to 20 candidates per rule and argv
+> previews without changing files or state. An empty selection prints
+> `nothing selected, exiting` (exit 0) or an empty `CleanReport` under
+> `--json`. `--trash` stages eligible files and symlinks in XDG trash, except
+> `trash` and `journal-user`, and reports staged counts separately from freed
+> bytes. `--only`/`--exclude` are applied before `Selection::new` and validated
+> against the registry with edit-distance/prefix suggestions (`error: unknown
+> rule '<id>'; did you mean '<candidate>'?`, exit 1).
 
 #### 2.2b Summary card (every clean run)
 ```

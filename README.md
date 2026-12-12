@@ -25,17 +25,12 @@ cleanup is a two-key affair; the *full purge* (everything, including your entire
 `~/Downloads`) demands you type `PURGE` per category, on purpose.
 
 > **Status: pre-alpha (v0.1 in development).** See [ROADMAP.md](ROADMAP.md) for
-> what works today. **`sweep scan` works** (M1: read-only measurement, table +
-> `--json`). **`sweep clean` executes the 11 safe rules** (M2). Caution-tier
-> rows remain unchecked by default and require a per-rule P2 confirmation when
-> selected. The M3 caution-rule library is still in progress; external cleanup
-> handlers and the batched system pass are not yet available.
-> Interactive runs use the checklist and P1 summary gate;
-> `--yes`/`--no-prompt` runs are scripted;
-> `--dry-run` prints candidate samples without changing files. `--trash` stages
-> eligible paths in XDG trash and reports staged items separately from freed
-> space. Destructive rules, sudo, clean JSON, `top`, `history`, and `doctor`
-> remain milestone work.
+> milestone status. M0–M6 are implemented: read-only `sweep scan` (table +
+> `--json`), interactive & scripted `sweep clean` across safe/caution/destructive
+> tiers + custom `[[custom]]` TOML rules with P1–P6 gates and a single batched
+> sudo pass, `sweep top`, `sweep history`, `sweep doctor`, `sweep rules list`,
+> and `sweep config init|path|edit`. M7 packaging and release verification
+> remain before `v0.1.0`.
 
 ## Why
 

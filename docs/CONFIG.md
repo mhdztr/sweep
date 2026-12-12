@@ -19,7 +19,7 @@ scan_slow_after_ms = 2000         # UI hint threshold
 
 [scan]
 exclude_paths = ["~/code", "~/vm"]   # never descended by home-scoped scans
-follow_mounts = false                # (reserved) always false in v0.1
+follow_mounts = false                # cross mount points only when true
 
 [presets.regular]
 include = []                      # extra rule ids pre-checked
@@ -147,9 +147,9 @@ feeds it through `Config::load_from` so it cannot drift.
 |---|---|---|---|---|
 | preset | `--preset` | `SWEEP_PRESET` | `[general] preset` | `regular` |
 | keep-days | `--keep-days` | `SWEEP_KEEP_DAYS` | `[general] keep_days` | `1` |
-| trash | `--trash` | – | `[general] trash_instead_of_delete` | `false` |
-| color | `--no-color` / `--color` | `NO_COLOR` / `FORCE_COLOR` | `[general] color` | auto |
-| unicode | `--no-unicode` | – | `[general] unicode` | auto |
+| trash | `--trash` | `SWEEP_TRASH` | `[general] trash_instead_of_delete` | `false` |
+| color | `--no-color` | `NO_COLOR` / `FORCE_COLOR` | `[general] color` | auto |
+| unicode | `--no-unicode` | `SWEEP_NO_UNICODE` | `[general] unicode` | auto |
 
 Flags win over env, env over config, config over defaults. Invalid env values
 are `CtxError::Flags` (exit 1). Env-var tests serialize with `ENV_LOCK`.
