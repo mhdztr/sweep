@@ -402,12 +402,19 @@ fn trash_flag_stages_selected_files_and_writes_trashinfo() {
 }
 
 #[test]
-fn json_flag_is_refused() {
-    let _sandbox = common::sandbox();
-    Command::cargo_bin("sweep")
+fn scripted_json_emits_single_clean_report_document() {
+    let sandbox = common::sandbox();
+    common::scan_fixture(sandbox.path());
+    let output = Command::cargo_bin("sweep")
         .expect("binary")
-        .args(["clean", "--json", "--yes", "--preset", "safe"])
+        .args(["clean", "--json", "--yes", "--preset", "safe", "--dry-run"])
         .assert()
-        .failure()
-        .code(1);
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let json: serde_json::Value = serde_json::from_slice(&output).expect("clean json");
+    assert_eq!(json["version"], 1);
+    assert_eq!(json["kind"], "clean");
+    assert_eq!(json["run"]["dry_run"], true);
 }

@@ -18,6 +18,9 @@ fn scan_service(capture_candidates: bool) -> ScanService {
         ),
         now: SystemTime::now(),
         capture_candidates,
+        exclude_paths: Vec::new(),
+        follow_mounts: false,
+        walk_cache: Default::default(),
     }
 }
 
@@ -88,17 +91,30 @@ fn cache_deep_uses_top_level_children_not_whitelist() {
 }
 
 #[test]
-fn tmp_full_scans_both_sandbox_roots() {
+fn tmp_full_scans_both_sandbox_roots_and_skips_protected_entries() {
     let temp = tempfile::tempdir().expect("home");
     let ctx = Ctx::for_test(temp.path().to_path_buf());
     for root in &ctx.tmp_roots {
         std::fs::create_dir_all(root).expect("tmp root");
         std::fs::write(root.join("leftover.txt"), b"leftover").expect("tmp file");
     }
+    let protected_dir = ctx.tmp_roots[0].join("systemd-private-unit");
+    std::fs::create_dir_all(&protected_dir).expect("protected dir");
+    std::fs::write(protected_dir.join("secret"), b"keep-me").expect("protected file");
+
     let result = sweep::rules::tmp_full::TmpFullRule
         .scan(&ctx, &scan_service(true))
         .expect("tmp full scan");
     assert_eq!(result.info.files, 2);
+    assert!(
+        result
+            .info
+            .candidates
+            .iter()
+            .all(|path| !path.starts_with(&protected_dir)),
+        "protected entries must never be candidates: {:?}",
+        result.info.candidates
+    );
 }
 
 #[test]

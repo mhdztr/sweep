@@ -1,0 +1,11 @@
+---
+source: tests/m6_top.rs
+assertion_line: 162
+expression: rendered
+---
+  biggest directories under ~  (depth ≤ 3, ≥ 100 MiB)
+
+  1. 148.2 GiB  ~/Projects/legacy-game/target
+  2.  62.4 GiB  ~/.cache/paru/clone/linux-zen-git/src
+  3.  41.3 GiB  ~/Downloads
+  scan: 6.2s · mounts bounded · symlinks not followed

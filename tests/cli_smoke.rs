@@ -9,7 +9,6 @@
 mod common;
 
 use assert_cmd::Command;
-use predicates::prelude::PredicateBooleanExt as _;
 
 fn sweep() -> Command {
     Command::cargo_bin("sweep").expect("cargo_bin")
@@ -109,15 +108,23 @@ fn clean_json_without_tty_is_refused() {
 }
 
 #[test]
-fn stub_commands_exit_1_with_milestone_hint() {
+fn config_and_top_commands_are_implemented() {
+    let home = tempfile::tempdir().expect("home");
     sweep()
         .args(["config", "path"])
+        .env("SWEEP_HOME", home.path())
+        .env("SWEEP_TEST_GUARD", "1")
         .assert()
-        .failure()
-        .code(1)
-        .stderr(
-            predicates::str::contains("not implemented yet").and(predicates::str::contains("M6")),
-        );
+        .success()
+        .stdout(predicates::str::contains(".config/sweep/config.toml"));
+
+    sweep()
+        .args(["top", "--min-size", "100M"])
+        .env("SWEEP_HOME", home.path())
+        .env("SWEEP_TEST_GUARD", "1")
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("nothing"));
 }
 
 #[test]

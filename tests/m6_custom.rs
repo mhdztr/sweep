@@ -19,6 +19,9 @@ fn service() -> ScanService {
         ),
         now: SystemTime::now(),
         capture_candidates: true,
+        exclude_paths: Vec::new(),
+        follow_mounts: false,
+        walk_cache: Default::default(),
     }
 }
 

@@ -1,11 +1,12 @@
 ---
 source: tests/scan_golden.rs
+assertion_line: 89
 expression: "render(120, Theme { color: false, unicode: true })"
 ---
-╭────────────────────────────────────────────────────────╮
-│  sweep 0.1.0 · storage cleaner   arch linux · testhost │
-│  root: 1 TiB total · 512 GiB used · 49 KiB reclaimable │
-╰────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────╮
+│  sweep 0.1.0 · storage cleaner     arch linux · testhost │
+│  root: 1 TiB total · 512 GiB used · 20.1 KiB reclaimable │
+╰──────────────────────────────────────────────────────────╯
 
  ┌─────────┬──────────────────────────────────────────────────────┬─────────────────────────────────┬──────────┬───────┐
  │ tier    │ category                                             │ location                        │ size     │ files │
@@ -35,10 +36,10 @@ expression: "render(120, Theme { color: false, unicode: true })"
  │ ! caut. │ steam (Steam shader caches not found)                │ ~/.local/share/Steam            │        — │     — │
  │ # dang. │ downloads (Downloads directory not found)            │ ~/Downloads                     │        — │     — │
  │ # dang. │ cache (deep)                                         │ ~/.cache                        │ 15.3 KiB │     5 │
- │ # dang. │ tmp (full)                                           │ /tmp                            │ 13.6 KiB │     4 │
+ │ # dang. │ tmp (full)                                           │ /tmp                            │  3.8 KiB │     3 │
  │ # dang. │ pacman cache (zero)                                  │ /var/cache/pacman/pkg           │      0 B │     0 │
  │ # dang. │ logs (purge) (/var/log not found)                    │ /var/log                        │        — │     — │
  │ + safe  │ snapshots                                            │ /                               │        — │     — │
  │ ! caut. │ coredumps (default off) (user coredumps not found)   │ ~/.local/state/libuuid/coredump │        — │     — │
  └─────────┴──────────────────────────────────────────────────────┴─────────────────────────────────┴──────────┴───────┘
-reclaimable: 49 KiB · regular preset selects: 20.1 KiB · scanned in 0.4s
+reclaimable: 20.1 KiB · regular preset selects: 20.1 KiB · scanned in 0.4s

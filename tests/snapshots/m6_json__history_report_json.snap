@@ -1,0 +1,29 @@
+---
+source: tests/m6_json.rs
+assertion_line: 88
+expression: "serde_json::to_string_pretty(&history_report).expect(\"history json\")"
+---
+{
+  "version": 1,
+  "kind": "history",
+  "runs": [
+    {
+      "v": 1,
+      "ts": "2026-10-19T14:03:11Z",
+      "preset": "regular",
+      "mode": "interactive",
+      "items": [
+        {
+          "id": "tmp",
+          "freed": 1288490188,
+          "removed": 4100,
+          "skipped": []
+        }
+      ],
+      "freed_total": 60123456789,
+      "duration_ms": 9211,
+      "dry_run": false,
+      "trash": false
+    }
+  ]
+}

@@ -60,6 +60,24 @@ fn candidate_capture_is_opt_in_and_excludes_directories() {
 }
 
 #[test]
+fn excluded_subtrees_are_pruned_before_counting() {
+    let temp = tempfile::tempdir().expect("root");
+    let excluded = temp.path().join("ignored");
+    std::fs::create_dir_all(excluded.join("nested")).expect("excluded subtree");
+    std::fs::write(excluded.join("nested/file"), b"ignored").expect("excluded file");
+    seed_file(temp.path(), "kept/file", 5, old());
+
+    let mut options = opts();
+    options.capture_candidates = true;
+    options.exclude_paths = vec![excluded.clone()];
+    let stats = walk(temp.path(), &options).expect("walk");
+    assert_eq!(stats.files, 1);
+    assert_eq!(stats.bytes, 5);
+    assert_eq!(stats.candidates, vec![temp.path().join("kept/file")]);
+    assert_eq!(stats.skipped.get(&SkipKind::Excluded), Some(&1));
+}
+
+#[test]
 fn symlink_to_file_counted_zero_bytes_target_not_followed() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let outside = tempfile::tempdir().expect("outside");
@@ -320,4 +338,17 @@ fn stat_failure_entry_dropped_from_counts_but_counted_as_error() {
         std::os::unix::fs::PermissionsExt::from_mode(0o755),
     )
     .expect("chmod back");
+}
+
+#[test]
+#[ignore = "manual performance measurement; run with --ignored --nocapture"]
+fn benchmark_scan_fixture_walk() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    for i in 0..1000 {
+        seed_file(tmp.path(), &format!("sub/{i}.bin"), 1024, old());
+    }
+    let started = std::time::Instant::now();
+    let stats = walk(tmp.path(), &opts()).expect("walk");
+    assert_eq!(stats.files, 1000);
+    eprintln!("walked 1000 files in {:?}", started.elapsed());
 }

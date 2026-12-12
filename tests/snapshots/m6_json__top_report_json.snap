@@ -1,0 +1,22 @@
+---
+source: tests/m6_json.rs
+assertion_line: 67
+expression: "serde_json::to_string_pretty(&top_report).expect(\"top json\")"
+---
+{
+  "version": 1,
+  "kind": "top",
+  "roots": [
+    "/home/u"
+  ],
+  "mode": "dirs",
+  "entries": [
+    {
+      "path": "/home/u/Projects/legacy-game/target",
+      "bytes": 159123456789,
+      "files": 41233,
+      "depth": 3
+    }
+  ],
+  "scan_ms": 6200
+}

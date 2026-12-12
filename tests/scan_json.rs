@@ -11,7 +11,7 @@ mod common;
 use serde_json::Value;
 use sweep::ctx::Ctx;
 
-const RULE_IDS: [&str; 22] = [
+const RULE_IDS: [&str; 30] = [
     "tmp",
     "user-cache",
     "thumbnails",
@@ -28,10 +28,18 @@ const RULE_IDS: [&str; 22] = [
     "aur-builds",
     "orphans",
     "flatpak-unused",
+    "apt-cache-clean",
+    "dnf-cache-clean",
+    "zypper-cache-clean",
     "docker",
     "podman",
     "dev-artifacts",
     "steam-shader",
+    "downloads",
+    "cache-deep",
+    "tmp-full",
+    "pkgcache-zero",
+    "purge-logs",
     "snapshots-report",
     "xdg-state-coredumps",
 ];
@@ -116,12 +124,20 @@ fn assert_schema_keys(v: &Value) {
                     | "aur-builds"
                     | "orphans"
                     | "flatpak-unused"
+                    | "apt-cache-clean"
+                    | "dnf-cache-clean"
+                    | "zypper-cache-clean"
                     | "docker"
                     | "podman"
                     | "dev-artifacts"
                     | "steam-shader"
             ) {
                 "caution"
+            } else if matches!(
+                id,
+                "downloads" | "cache-deep" | "tmp-full" | "pkgcache-zero" | "purge-logs"
+            ) {
+                "destructive"
             } else {
                 "safe"
             }
@@ -130,7 +146,17 @@ fn assert_schema_keys(v: &Value) {
         assert_eq!(r["reason"].is_null(), r["applied"]);
         assert_eq!(
             r["needs_sudo"],
-            matches!(id, "pacman-cache" | "journal-system" | "orphans")
+            matches!(
+                id,
+                "pacman-cache"
+                    | "journal-system"
+                    | "orphans"
+                    | "apt-cache-clean"
+                    | "dnf-cache-clean"
+                    | "zypper-cache-clean"
+                    | "pkgcache-zero"
+                    | "purge-logs"
+            )
         );
         assert!(r["bytes"].is_u64() && r["files"].is_u64() && r["dirs"].is_u64());
         // Key always present; null only when the rule counted nothing (e.g.
