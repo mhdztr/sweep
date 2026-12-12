@@ -238,11 +238,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: dist
-          path: dist
+          path: release-dist
       - name: Attest build provenance for every archive
         uses: actions/attest-build-provenance@v4
         with:
-          subject-path: "dist/*.tar.gz"
+          subject-path: "release-dist/*.tar.gz"
 
   publish:
     # Tag push only: skipped on dry runs, so a dry run publishes nothing.
@@ -260,11 +260,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: dist
-          path: dist
+          path: release-dist
       - uses: actions/download-artifact@v8
         with:
           name: sbom
-          path: dist
+          path: release-dist
       - name: Create draft release with notes from CHANGELOG.md
         env:
           GH_TOKEN: ${{ github.token }}
@@ -287,7 +287,7 @@ jobs:
             --draft \
             --title "$GITHUB_REF_NAME" \
             --notes-file notes.md \
-            dist/*
+            release-dist/*
 
   aur:
     needs: [publish]
@@ -299,7 +299,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: dist
-          path: dist
+          path: release-dist
       - name: Prepare AUR checksum summary (gated on AUR_SSH_PRIVATE_KEY)
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
@@ -310,7 +310,7 @@ jobs:
             exit 0
           fi
           ver="${GITHUB_REF_NAME#v}"
-          musl_sum="$(cut -d' ' -f1 "dist/sweep-v${ver}-x86_64-unknown-linux-musl.tar.gz.sha256")"
-          src_sum="$(cut -d' ' -f1 "dist/sweep-v${ver}-src.tar.gz.sha256")"
+          musl_sum="$(cut -d' ' -f1 "release-dist/sweep-v${ver}-x86_64-unknown-linux-musl.tar.gz.sha256")"
+          src_sum="$(cut -d' ' -f1 "release-dist/sweep-v${ver}-src.tar.gz.sha256")"
           echo "sweep-bin sha256=${musl_sum}"
           echo "sweep src sha256=${src_sum}"
