@@ -539,6 +539,20 @@ impl Rule for FlatpakUnusedRule {
             },
         )?;
         if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("Unknown option --dry-run")
+                || stderr.contains("Unknown option: --dry-run")
+            {
+                return Ok(RuleScan {
+                    info: ScanInfo {
+                        note: Some(
+                            "flatpak version does not support --dry-run; scan cannot preview unused runtimes safely (cleanup still available)".into(),
+                        ),
+                        ..ScanInfo::default()
+                    },
+                    skipped: BTreeMap::new(),
+                });
+            }
             return Err(command_error(
                 "flatpak uninstall --unused --dry-run",
                 &output.stderr,

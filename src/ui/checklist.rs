@@ -15,11 +15,9 @@ use crate::ui::tty::{self, Key};
 use std::collections::BTreeMap;
 use std::io::Write;
 
-/// Rule ids whose rows are report-only (`~`, D9): visible, never selectable.
-///
-/// TODO(M3): the btrfs/snapper snapshot rule populates this (see plan §9.3;
-/// there is no report-only `Tier` yet, so the marker is an id list for now).
-const REPORT_ONLY_IDS: &[&str] = &[]; // kept for backward compat if needed
+/// Legacy report-only id list kept for backward compatibility.
+/// Report-only rules are identified by `RuleResult::report_only` / `Tier::Report`.
+const REPORT_ONLY_IDS: &[&str] = &[];
 
 /// Per-row state (CLI-UX §3.3 + SAFETY §2). Renderer maps these to glyphs.
 #[derive(Debug, Clone, PartialEq, Eq)]
