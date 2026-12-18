@@ -1,64 +1,54 @@
 # sweep
 
 [![CI](https://github.com/mhdztr/sweep/actions/workflows/ci.yml/badge.svg)](https://github.com/mhdztr/sweep/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/mhdztr/sweep?display_name=tag)](https://github.com/mhdztr/sweep/releases/latest)
 [![License: MIT](https://img.shields.io/github/license/mhdztr/sweep)](LICENSE)
 ![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange?logo=rust&logoColor=white)
-![Status: v0.1.0-rc](https://img.shields.io/badge/status-v0.1.0--rc-blue)
 
-**Advanced, safety-first storage cleaner for Linux, Arch-first, distro-aware everywhere.**
+`sweep` is a safety-first disk cleanup CLI for Linux. It scans for reclaimable space, shows exactly what will be removed, and only performs cleanup behind explicit confirmations.
 
-## Contents
+It is designed for Arch-based systems first, with distro-aware rule detection for Debian/Ubuntu, Fedora/RHEL, and openSUSE.
 
-- [Why](#why)
-- [Install](#install)
-- [Quickstart](#quickstart)
-- [Presets](#presets)
-- [Safety invariants (non-negotiable)](#safety-invariants-non-negotiable)
-- [Rule catalog](#rule-catalog)
-- [Commands](#commands)
-- [FAQ](#faq)
-- [Documentation](#documentation)
-- [Contributing](#contributing)
-- [License](#license)
+## What it does
 
-`sweep` scans your system for reclaimable space, lets you toggle cleanup categories
-in a color-coded checklist, and cleans them behind explicit safety gates. Regular
-cleanup is a two-key affair; the *full purge* (everything, including your entire
-`~/Downloads`) demands you type `PURGE` per category, on purpose.
+- Scans common reclaimable locations (caches, temp files, trash, logs, package caches, container/build artifacts).
+- Classifies every rule by risk tier before any deletion.
+- Supports interactive selection and scripted runs (`--dry-run`, `--yes`, `--json`, presets).
+- Runs privileged cleanup as a single, explicit system pass (no blind `sudo` calls).
+- Keeps a local run history for auditability.
 
-> **Status: `v0.1.0` release candidate.** Code, tests, systemd units, and AUR
-> packaging recipes are complete locally; maintainer VM matrix testing and the
-> `v0.1.0` tag publish remain in [ROADMAP.md](ROADMAP.md).
+## Safety model
 
-## Why
+`sweep` is conservative by default.
 
-Six wiki pages (`paccache`, `journalctl --vacuum`, `docker system df`, AUR cache
-locations, orphan removal, browser caches) collapse into one checklist with:
+- `scan` and `--dry-run` never modify the filesystem.
+- Destructive rules are locked outside `--preset full`.
+- Destructive cleanup requires typing `PURGE` per category.
+- `--yes` does **not** bypass destructive confirmations (only `--i-know-what-im-doing` does).
+- Protected paths and live/runtime-sensitive locations are excluded by design.
+- Sudo is batched: user-level cleanup runs first; system cleanup runs once after confirmation.
 
-- **Tiers of danger**: `+` safe defaults · `!` opt-in cautions · `#` gated destruction · `~` report-only
-- **Nothing blind**: scan first, sizes + counts + newest-file age before any delete
-- **Honest skips**: running guarded apps, open files in `/tmp`, live sockets, and protected paths are reported rather than silently touched
-- **Scriptable**: `--json`, stable exit codes, `--dry-run`, presets, and TOML `[[custom]]` rules
+See the full threat model and gates in [docs/SAFETY.md](docs/SAFETY.md).
 
 ## Install
 
 ### Arch Linux (AUR)
 
 ```sh
-yay -S sweep-bin        # prebuilt static musl binary + man page + completions + timer
-yay -S sweep            # source build from release tarball
+yay -S sweep-bin   # prebuilt release binary (recommended)
+yay -S sweep       # build from source
 ```
 
-### Static release binary
+### Prebuilt binaries (GitHub Releases)
 
-Download `sweep-v0.1.0-x86_64-unknown-linux-musl.tar.gz` (or `gnu` / `aarch64`)
-from GitHub Releases, then verify checksums and SLSA provenance:
+Download the archive for your target from [Releases](https://github.com/mhdztr/sweep/releases/latest), then verify it:
 
 ```sh
 sha256sum -c checksums.sha256
 gh attestation verify sweep-v0.1.0-x86_64-unknown-linux-musl.tar.gz -R mhdztr/sweep
-tar xzf sweep-v0.1.0-x86_64-unknown-linux-musl.tar.gz
 ```
+
+Extract and place `sweep` on your `PATH`.
 
 ### From source
 
@@ -66,51 +56,43 @@ tar xzf sweep-v0.1.0-x86_64-unknown-linux-musl.tar.gz
 cargo install --path . --locked
 ```
 
-> Flatpak is **not** planned: the sandbox has a private `/tmp`, no sudo, and no
-> pacman/systemd, so a storage cleaner cannot do its job correctly inside it.
-> The decision and its rationale are in [docs/CI-CD.md](docs/CI-CD.md) §7.3.
-
-## Quickstart
+## Quick start
 
 ```sh
-sweep scan                            # read-only: what is reclaimable?
-sweep clean                           # interactive checklist (default flow)
-sweep clean --preset safe --yes       # scripted, safe tier only
-sweep clean --preset safe --dry-run   # preview safe cleanup, touch nothing
-sweep top                             # largest directories under ~
-sweep doctor                          # distro, tools, and active rule diagnostics
-sweep history --logs                  # past runs and audit logs
-sweep config init                     # write ~/.config/sweep/config.toml (0600)
+# 1) Inspect what can be reclaimed (read-only)
+sweep scan
+
+# 2) Preview a safe cleanup (no changes)
+sweep clean --preset safe --dry-run
+
+# 3) Run interactive cleanup
+sweep clean
+
+# 4) Scripted safe cleanup (non-interactive)
+sweep clean --preset safe --yes
 ```
 
-Optional shell alias:
+Useful commands:
 
 ```sh
-alias sweep-full='sweep clean --preset full'
+sweep top                              # largest files/directories
+sweep doctor                           # environment + rule diagnostics
+sweep rules list                       # rule catalog and current state
+sweep history --last 10                # recent runs
+sweep config init                      # write ~/.config/sweep/config.toml
 ```
 
 ## Presets
 
-| Preset | What's selected |
+| Preset | Behavior |
 |---|---|
-| `safe` | only always-safe categories (tmp, caches, trash, thumbnails…) |
-| `regular` *(default)* | safe + your `[presets.regular]` config includes; cautions opt-in |
-| `full` | everything; destructive categories unlock unchecked behind typed `PURGE` |
-
-## Safety invariants (non-negotiable)
-
-1. `scan` and `--dry-run` never modify anything (CI-enforced).
-2. Destructive rules only unlock under `full` and require typed `PURGE` per category;
-   `--yes` does **not** bypass them (only `--i-know-what-im-doing` does).
-3. Hardcoded never-touch list: your Documents/Pictures/Videos/Music/Projects,
-   `/etc`, `/usr`, `/boot`, live sockets, `systemd-private-*`, `.git` histories.
-4. Sudo happens once, batched, after user-level cleanup, or not at all (decline = skip + report).
-
-Full model: [docs/SAFETY.md](docs/SAFETY.md).
+| `safe` | Selects only safe (`+`) rules. |
+| `regular` (default) | Selects safe rules plus your configured includes; caution rules stay opt-in. |
+| `full` | Unlocks all tiers for selection, but destructive (`#`) rules still require typed `PURGE`. |
 
 ## Rule catalog
 
-Tiers use ASCII glyphs: `+` safe, `!` caution, `~` report-only, `#` destructive.
+Tiers: `+` safe, `!` caution, `~` report-only, `#` destructive.
 
 | id | tier | sudo | summary |
 |---|---|---|---|
@@ -144,57 +126,62 @@ Tiers use ASCII glyphs: `+` safe, `!` caution, `~` report-only, `#` destructive.
 | `pkgcache-zero` | `#` | yes | Purge entire pacman package cache (`-rk0`) |
 | `purge-logs` | `#` | yes | Truncate live `/var/log` files and delete archives |
 
-`*` `flatpak-unused`, `docker`, and `podman` elevate only when targeting system installations or a root-owned daemon socket.
-See [docs/RULES-CATALOG.md](docs/RULES-CATALOG.md) for exact paths, guards, and config keys.
+`*` `flatpak-unused`, `docker`, and `podman` may require elevation depending on system/user scope.
 
-## Commands
+For exact paths, guards, and configuration keys, see [docs/RULES-CATALOG.md](docs/RULES-CATALOG.md).
 
-`scan` · `clean` · `top` · `history` · `doctor` · `rules list` ·
-`config init|path|edit` · `completion bash|zsh|fish`, details in [docs/CLI-UX.md](docs/CLI-UX.md).
+## Automation
 
-## FAQ
+A report-only systemd user/system unit is included in release archives (`sweep.service` / `sweep.timer`).
 
-- **Why is `~/Downloads` in `sweep` at all?**
-  It is locked outside `--preset full`, checked off by default even under `full`,
-  requires typing `PURGE` interactively (or `--i-know-what-im-doing` for scripts),
-  and honors `keep_days` rescue.
-- **Does the systemd timer delete files automatically?**
-  No. `dist/sweep.timer` ships **disabled** by the package and triggers
-  `sweep scan --json` (`ProtectHome=read-only`, `ProtectSystem=strict`), writing
-  a weekly report to the systemd journal (`systemctl enable --now sweep.timer`,
-  inspect with `journalctl -u sweep`). Auto-cleaning requires an explicit unit
-  override by the administrator.
-- **How does `sudo` work?**
-  All user-owned rules run first. If any selected rules need root, `sweep` writes
-  a `0600` SHA-256-signed plan and invokes `sudo` (or `pkexec`) **once** via
-  `sweep internal-system-pass`. Declining sudo skips only the system pass.
-- **Can I stage deletions to XDG Trash instead of unlinking?**
-  Yes: pass `--trash` (or set `trash_instead_of_delete = true` in config) for
-  supported file/symlink rules.
+- The timer runs `sweep scan --json` and writes output to the journal.
+- It does **not** delete files automatically.
+- The timer is shipped disabled; enable it explicitly if you want scheduled reports.
+
+## Configuration
+
+```sh
+sweep config init      # create config file
+sweep config path      # print config path
+sweep config edit      # open in $EDITOR
+```
+
+Default config path: `~/.config/sweep/config.toml` (see [docs/CONFIG.md](docs/CONFIG.md)).
+
+## JSON output
+
+Machine-readable output is available for scripting:
+
+```sh
+sweep scan --json
+sweep clean --preset safe --yes --json
+sweep top --json
+sweep history --json
+```
+
+Schema details: [docs/JSON-SCHEMAS.md](docs/JSON-SCHEMAS.md).
 
 ## Documentation
 
-| Doc | What |
-|---|---|
-| [ROADMAP.md](ROADMAP.md) | build milestones + status |
-| [CONTEXT.md](CONTEXT.md) | decisions, conventions, resume playbook |
-| [docs/MASTER-PLAN.md](docs/MASTER-PLAN.md) | product scope, stories, metrics |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | modules, types, config, schemas |
-| [docs/RULES-CATALOG.md](docs/RULES-CATALOG.md) | all 29 rules, spec of record |
-| [docs/CLI-UX.md](docs/CLI-UX.md) | commands, prompts, exit codes |
-| [docs/SAFETY.md](docs/SAFETY.md) | threat model, gates, sudo protocol |
-| [docs/CONFIG.md](docs/CONFIG.md) | configuration file schema and precedence |
-| [docs/JSON-SCHEMAS.md](docs/JSON-SCHEMAS.md) | versioned JSON schemas (`scan`/`clean`/`top`/`history`) |
-| [docs/CI-CD.md](docs/CI-CD.md) | CI, security scanning, releases, AUR packaging |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | development workflow, verification gate, commit style |
+- [docs/SAFETY.md](docs/SAFETY.md) - safety model and gates
+- [docs/CLI-UX.md](docs/CLI-UX.md) - command behavior and UX
+- [docs/RULES-CATALOG.md](docs/RULES-CATALOG.md) - rule specifications
+- [docs/CONFIG.md](docs/CONFIG.md) - configuration reference
+- [docs/JSON-SCHEMAS.md](docs/JSON-SCHEMAS.md) - JSON output schemas
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - internal design
+- [docs/CI-CD.md](docs/CI-CD.md) - release/CI pipeline
+- [ROADMAP.md](ROADMAP.md) - project status and milestones
 
-## Contributing
+## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). In short: read `AGENTS.md` and
-`docs/SAFETY.md` first, keep `scan` and `--dry-run` non-mutating, update the
-spec docs in the same commit as any rule or CLI change, and run the full
-verification gate before proposing a change.
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo test --all-targets --locked
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
