@@ -152,6 +152,20 @@ fn run_on_pty(keys: &[&[u8]], writes: bool, gap_ms: u64) -> (String, String) {
     }
 
     // Read the child's tty output (it includes the rendered frames + report).
+    // The master is nonblocking so the deadline cannot be bypassed by a stalled read.
+    unsafe {
+        let flags = libc::fcntl(std::os::fd::AsRawFd::as_raw_fd(&master_file), libc::F_GETFL);
+        assert!(flags >= 0, "fcntl(F_GETFL) failed");
+        assert_eq!(
+            libc::fcntl(
+                std::os::fd::AsRawFd::as_raw_fd(&master_file),
+                libc::F_SETFL,
+                flags | libc::O_NONBLOCK,
+            ),
+            0,
+            "fcntl(F_SETFL O_NONBLOCK) failed"
+        );
+    }
     let mut captured = String::new();
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut buf = [0u8; 4096];
@@ -170,12 +184,33 @@ fn run_on_pty(keys: &[&[u8]], writes: bool, gap_ms: u64) -> (String, String) {
                     break;
                 }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             Err(_) => break,
         }
     }
-    // SAFETY: `waitpid` on the child we forked; it reaps the zombie.
+    // If the child is still alive (timed out/hung), do not block forever on waitpid.
     let mut status = 0;
-    unsafe { libc::waitpid(pid, &mut status, 0) };
+    let wait_deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        // SAFETY: `waitpid` on the child we forked; WNOHANG avoids blocking forever.
+        let rc = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
+        if rc == pid {
+            break;
+        }
+        if rc < 0 {
+            break;
+        }
+        if Instant::now() > wait_deadline {
+            unsafe {
+                libc::kill(pid, libc::SIGKILL);
+                libc::waitpid(pid, &mut status, 0);
+            }
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 
     // The report is written right after the cursor-show sequence with no
     // newline before it, so scan for the marker inside the (ANSI-stripped)

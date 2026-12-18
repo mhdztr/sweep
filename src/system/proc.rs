@@ -86,7 +86,16 @@ pub fn matching_process_under(
 pub fn open_files(proc_root: &Path) -> io::Result<BTreeSet<PathBuf>> {
     let mut result = BTreeSet::new();
     for process in std::fs::read_dir(proc_root)? {
-        let process = process?;
+        let process = match process {
+            Ok(process) => process,
+            Err(error)
+                if error.kind() == io::ErrorKind::NotFound
+                    || error.kind() == io::ErrorKind::PermissionDenied =>
+            {
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         if process
             .file_name()
             .to_str()
@@ -98,7 +107,10 @@ pub fn open_files(proc_root: &Path) -> io::Result<BTreeSet<PathBuf>> {
         let fds = process.path().join("fd");
         let entries = match std::fs::read_dir(fds) {
             Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            Err(error)
+                if error.kind() == io::ErrorKind::NotFound
+                    || error.kind() == io::ErrorKind::PermissionDenied =>
+            {
                 continue;
             }
             Err(error) => return Err(error),
@@ -106,7 +118,12 @@ pub fn open_files(proc_root: &Path) -> io::Result<BTreeSet<PathBuf>> {
         for fd in entries {
             let fd = match fd {
                 Ok(fd) => fd,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error)
+                    if error.kind() == io::ErrorKind::NotFound
+                        || error.kind() == io::ErrorKind::PermissionDenied =>
+                {
+                    continue;
+                }
                 Err(error) => return Err(error),
             };
             match std::fs::read_link(fd.path()) {
@@ -117,7 +134,9 @@ pub fn open_files(proc_root: &Path) -> io::Result<BTreeSet<PathBuf>> {
                         result.insert(PathBuf::from(target));
                     }
                 }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error)
+                    if error.kind() == io::ErrorKind::NotFound
+                        || error.kind() == io::ErrorKind::PermissionDenied => {}
                 Err(error) => return Err(error),
             }
         }
