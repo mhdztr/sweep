@@ -20,19 +20,23 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 clap_complete = "4"
 clap_mangen = "0.3"
+crossterm = "0.29"
 dirs = "7"
 glob = "0.3"
 indicatif = "0.18"
-inquire = "0.9"
 jwalk = "0.8"
 libc = "0.2"
 owo-colors = "4"
+ratatui = "0.30"
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
 toml = "1.1"
+tui-bar-graph = "0.3"
+tui-big-text = "0.8"
+tui-piechart = { version = "1.4", default-features = false }
 unicode-width = "0.2"
 
 [dev-dependencies]

@@ -376,10 +376,19 @@ pub fn render_p3(item: &RuleConfirmItem, theme: &Theme) -> String {
     out
 }
 
+fn prompt_exact_line(prompt: &str) -> io::Result<Option<String>> {
+    print!("{prompt}");
+    io::stdout().flush()?;
+    let mut line = String::new();
+    let read = io::stdin().read_line(&mut line)?;
+    if read == 0 {
+        return Ok(None);
+    }
+    Ok(Some(line.trim_end_matches(['\r', '\n']).to_string()))
+}
+
 pub fn confirm_p3(item: &RuleConfirmItem, theme: &Theme) -> io::Result<ConfirmOutcome> {
-    let answer = inquire::Text::new(&render_p3(item, theme))
-        .prompt_skippable()
-        .map_err(|error| io::Error::other(error.to_string()))?;
+    let answer = prompt_exact_line(&render_p3(item, theme))?;
     match answer {
         Some(answer) if answer == "PURGE" => Ok(ConfirmOutcome::Proceed),
         _ => {
@@ -401,9 +410,7 @@ pub fn render_p5(item: &ConfirmItem, theme: &Theme) -> String {
 }
 
 pub fn confirm_p5(item: &ConfirmItem, theme: &Theme) -> io::Result<ConfirmOutcome> {
-    let answer = inquire::Text::new(&render_p5(item, theme))
-        .prompt_skippable()
-        .map_err(|error| io::Error::other(error.to_string()))?;
+    let answer = prompt_exact_line(&render_p5(item, theme))?;
     match answer {
         Some(answer) if answer == "volumes" => Ok(ConfirmOutcome::Proceed),
         _ => {
