@@ -1,6 +1,7 @@
 //! Terminal output: theme, header/footer, table, progress spinner.
 //! Spec: plan §2.15; copy: `docs/CLI-UX.md` §2.1 / §5.
 
+pub mod art;
 pub mod checklist;
 pub mod confirm;
 pub mod format;
@@ -8,6 +9,7 @@ pub mod progress;
 pub mod render;
 pub mod summary;
 pub mod table;
+pub mod theme;
 pub mod tty;
 
 use crate::ctx::Ctx;
@@ -16,14 +18,14 @@ use owo_colors::OwoColorize as _;
 
 pub use table::display_width;
 
-/// Tier colors (plan §2.15).
-pub const SAFE: (u8, u8, u8) = (0x4c, 0xaf, 0x50);
-pub const CAUTION: (u8, u8, u8) = (0xff, 0xb3, 0x00);
-pub const DESTRUCTIVE: (u8, u8, u8) = (0xef, 0x53, 0x50);
-/// Header border color.
-pub const INFO: (u8, u8, u8) = (0x4d, 0xd0, 0xe1);
-/// Muted detail lines (`-v` output).
-pub const DIM: (u8, u8, u8) = (0x8a, 0x8a, 0x8a);
+/// Tier colors (Monochrome-First + Surgical Signal Color).
+pub const SAFE: (u8, u8, u8) = theme::SAFE;
+pub const CAUTION: (u8, u8, u8) = theme::CAUTION;
+pub const DESTRUCTIVE: (u8, u8, u8) = theme::DESTRUCTIVE;
+/// Report-only / info signal color.
+pub const INFO: (u8, u8, u8) = theme::INFO;
+/// Muted detail lines (`-v` output, secondary labels).
+pub const DIM: (u8, u8, u8) = theme::INK_MUTED;
 
 /// Resolved output theme. `color`/`unicode` are already folded from flags +
 /// env by `GlobalFlags::from_root` (NO_COLOR, FORCE_COLOR, TERM, LC_ALL…).
