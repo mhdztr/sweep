@@ -15,8 +15,7 @@ use crate::ctx::Ctx;
 use crate::exec::{self, GateAck, Plan, PlanItem};
 use crate::scan::{self, ScanEvent};
 use crate::ui::Theme;
-use crate::ui::checklist::{Outcome, Selected, Selection};
-use crate::ui::confirm::{self, ConfirmItem, ConfirmOutcome};
+use crate::ui::checklist::{Selected, Selection};
 use crate::ui::format::format_bytes;
 use std::collections::BTreeMap;
 use std::io::IsTerminal as _;
@@ -183,241 +182,29 @@ pub fn run(root: Root, only: &[String], exclude: &[String], no_prompt: bool) -> 
         return execute_selected(&ctx, &out.results, &items, gate_ack);
     }
 
-    let (out, guards, tui_exit) =
-        match crate::ui::tui::run_scan_and_workspace(&ctx, only, exclude, &theme) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotConnected => {
-                eprintln!("{NO_TTY_COPY}");
-                return 1;
-            }
-            Err(e) => {
-                eprintln!("error: {e}");
-                return 1;
-            }
-            Ok(res) => res,
-        };
-
-    let outcome = match tui_exit {
-        crate::ui::tui::app::TuiExit::Abort => Outcome::Aborted,
-        crate::ui::tui::app::TuiExit::Proceed(items) => Outcome::Accepted(items),
-    };
-
-    match outcome {
-        Outcome::Aborted => {
-            // SAFETY section 2: abort deletes nothing, exit 2.
+    match crate::ui::tui::run_clean_with_gates(&ctx, only, exclude, &theme) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotConnected => {
+            eprintln!("{NO_TTY_COPY}");
+            1
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            1
+        }
+        Ok(crate::ui::tui::CleanSessionOutcome::Aborted) => {
             eprintln!("{ABORT_COPY}");
             2
         }
-        Outcome::Accepted(items) => {
-            if items.is_empty() {
-                // CLI-UX section 3.2/section 6: an empty accept is a successful no-op.
-                println!("{EMPTY_SELECTION_COPY}");
-                return 0;
-            }
-            // P1 summary (default cancel). Compute destructive count by looking up tiers from registry.
-            let confirm_items: Vec<ConfirmItem> = items
-                .iter()
-                .map(|i| ConfirmItem {
-                    id: i.id,
-                    bytes: i.bytes,
-                    needs_sudo: i.needs_sudo,
-                    trash: ctx.flags.trash,
-                })
-                .collect();
-            let guard_items: Vec<_> = items
-                .iter()
-                .filter(|item| item.guard_overridden)
-                .map(|item| confirm::GuardConfirmItem {
-                    id: item.id,
-                    reason: guards
-                        .get(item.id)
-                        .cloned()
-                        .unwrap_or_else(|| "application state changed".into()),
-                })
-                .collect();
-            if !guard_items.is_empty() {
-                match confirm::confirm_p6(&guard_items, &theme) {
-                    Err(e) if e.kind() == std::io::ErrorKind::NotConnected => {
-                        eprintln!("{NO_TTY_COPY}");
-                        return 1;
-                    }
-                    Err(e) => {
-                        eprintln!("error: {e}");
-                        return 1;
-                    }
-                    Ok(ConfirmOutcome::Abort) => return 2,
-                    Ok(ConfirmOutcome::Proceed) => {}
-                }
-            }
-            let mut gate_ack = BTreeMap::new();
-            for item in &items {
-                let Some(result) = out.results.iter().find(|result| result.id == item.id) else {
-                    eprintln!("error: selected rule '{}' has no scan result", item.id);
-                    return 1;
-                };
-                if result.tier != crate::rules::Tier::Caution {
-                    continue;
-                }
-                let outcome = if item.id == "xdg-state-coredumps" {
-                    let Some(confirm_item) = confirm_items
-                        .iter()
-                        .find(|confirm_item| confirm_item.id == item.id)
-                        .cloned()
-                    else {
-                        eprintln!(
-                            "error: selected rule '{}' has no confirmation data",
-                            item.id
-                        );
-                        return 1;
-                    };
-                    confirm::confirm_p2(&[confirm_item], &theme)
-                } else {
-                    let confirm_item = confirm::RuleConfirmItem {
-                        id: result.id,
-                        title: result.title,
-                        bytes: result.info.bytes,
-                        files: result.info.files,
-                        note: result.info.note.clone(),
-                        samples: result
-                            .info
-                            .samples
-                            .iter()
-                            .map(|path| path.display().to_string())
-                            .collect(),
-                        needs_sudo: result.needs_sudo,
-                    };
-                    if result.id == "orphans" {
-                        let Some(packages) = orphan_confirmation_entries(
-                            result.info.note.as_deref(),
-                            result.info.files,
-                        ) else {
-                            eprintln!("error: orphan package list is unavailable for confirmation");
-                            return 1;
-                        };
-                        let batch_size = ctx
-                            .config
-                            .rules
-                            .orphans
-                            .confirm_batch
-                            .or_else(|| {
-                                crate::rules::registry()
-                                    .into_iter()
-                                    .find(|rule| rule.id() == result.id)
-                                    .and_then(|rule| rule.confirm_batch_size())
-                            })
-                            .unwrap_or(200);
-                        confirm::confirm_rule_p2_list(&confirm_item, &packages, batch_size, &theme)
-                    } else {
-                        confirm::confirm_rule_p2(&confirm_item, &theme)
-                    }
-                };
-                match outcome {
-                    Err(e) if e.kind() == std::io::ErrorKind::NotConnected => {
-                        eprintln!("{NO_TTY_COPY}");
-                        return 1;
-                    }
-                    Err(e) => {
-                        eprintln!("error: {e}");
-                        return 1;
-                    }
-                    Ok(ConfirmOutcome::Abort) => return 2,
-                    Ok(ConfirmOutcome::Proceed) => {
-                        gate_ack.insert(
-                            item.id.to_string(),
-                            GateAck {
-                                purge_typed: false,
-                                caution_confirmed: true,
-                                volume_confirmed: false,
-                                at: std::time::SystemTime::now(),
-                            },
-                        );
-                    }
-                }
-            }
-            match confirm::confirm_p1(&confirm_items, &theme) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotConnected => {
-                    eprintln!("{NO_TTY_COPY}");
-                    1
-                }
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    1
-                }
-                Ok(ConfirmOutcome::Abort) => 2,
-                Ok(ConfirmOutcome::Proceed) => {
-                    for item in &items {
-                        let Some(result) = out.results.iter().find(|result| result.id == item.id)
-                        else {
-                            continue;
-                        };
-                        if result.tier == crate::rules::Tier::Destructive {
-                            let confirm_item = confirm::RuleConfirmItem {
-                                id: result.id,
-                                title: result.title,
-                                bytes: result.info.bytes,
-                                files: result.info.files,
-                                note: result.info.note.clone(),
-                                samples: result
-                                    .info
-                                    .samples
-                                    .iter()
-                                    .map(|path| path.display().to_string())
-                                    .collect(),
-                                needs_sudo: result.needs_sudo,
-                            };
-                            match confirm::confirm_p3(&confirm_item, &theme) {
-                                Ok(ConfirmOutcome::Proceed) => {
-                                    gate_ack.insert(
-                                        item.id.to_string(),
-                                        GateAck {
-                                            purge_typed: true,
-                                            caution_confirmed: false,
-                                            volume_confirmed: false,
-                                            at: std::time::SystemTime::now(),
-                                        },
-                                    );
-                                }
-                                Ok(ConfirmOutcome::Abort) => return 2,
-                                Err(error) => {
-                                    eprintln!("error: {error}");
-                                    return 1;
-                                }
-                            }
-                        }
-                        if result
-                            .action
-                            .as_ref()
-                            .is_some_and(|action| action.contains_volume_gate())
-                        {
-                            let confirm_item = ConfirmItem {
-                                id: result.id,
-                                bytes: result.info.bytes,
-                                needs_sudo: result.needs_sudo,
-                                trash: ctx.flags.trash,
-                            };
-                            match confirm::confirm_p5(&confirm_item, &theme) {
-                                Ok(ConfirmOutcome::Proceed) => {
-                                    gate_ack
-                                        .entry(item.id.to_string())
-                                        .and_modify(|ack| ack.volume_confirmed = true)
-                                        .or_insert(GateAck {
-                                            purge_typed: false,
-                                            caution_confirmed: false,
-                                            volume_confirmed: true,
-                                            at: std::time::SystemTime::now(),
-                                        });
-                                }
-                                Ok(ConfirmOutcome::Abort) => return 2,
-                                Err(error) => {
-                                    eprintln!("error: {error}");
-                                    return 1;
-                                }
-                            }
-                        }
-                    }
-                    execute_selected(&ctx, &out.results, &items, gate_ack)
-                }
-            }
+        Ok(crate::ui::tui::CleanSessionOutcome::EmptySelection) => {
+            println!("{EMPTY_SELECTION_COPY}");
+            0
         }
+        Ok(crate::ui::tui::CleanSessionOutcome::Confirmed {
+            out,
+            items,
+            gate_ack,
+            sudo_approved: _,
+        }) => execute_selected(&ctx, &out.results, &items, gate_ack),
     }
 }
 
@@ -535,6 +322,7 @@ fn caution_acknowledgements(
     acknowledgements
 }
 
+#[cfg(test)]
 fn orphan_confirmation_entries(note: Option<&str>, count: u64) -> Option<Vec<String>> {
     if count == 0 {
         return Some(Vec::new());

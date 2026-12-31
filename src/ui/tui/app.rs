@@ -13,9 +13,20 @@ use crate::ui::Theme;
 use crate::ui::checklist::Selection;
 use crate::ui::motion::{AnimatedValue, BroomMode, BroomScene, MiniBroom, RowPulse};
 use crate::ui::theme::Palette;
+use crate::ui::tui::modals::ActiveModal;
 use ratatui::layout::Rect;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
+
+/// Host metadata passed cleanly into `App` constructors.
+#[derive(Debug, Clone)]
+pub struct HostInfo {
+    pub distro_name: String,
+    pub hostname: String,
+    pub root_total: u64,
+    pub root_used: u64,
+    pub home: PathBuf,
+}
 
 /// Top-level workspace tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,6 +227,10 @@ pub struct App {
     // Mouse hitboxes updated each frame.
     pub hit_map: HitMap,
 
+    // Modal gate state (P1-P6).
+    pub active_modal: Option<ActiveModal>,
+    pub modal_queue: VecDeque<crate::ui::tui::modals::ModalKind>,
+
     // Exit signal.
     pub should_exit: Option<TuiExit>,
     pub status_hint: Option<String>,
@@ -223,11 +238,7 @@ pub struct App {
 
 impl App {
     pub fn new_scanning(
-        distro_name: String,
-        hostname: String,
-        root_total: u64,
-        root_used: u64,
-        home: PathBuf,
+        host: HostInfo,
         total_rules: usize,
         theme: Theme,
         reduce_motion: bool,
@@ -241,12 +252,12 @@ impl App {
             palette,
             reduce_motion,
             show_help: false,
-            distro_name,
-            hostname,
-            root_total,
-            root_used,
-            disk_map: DiskMapState::new(home.clone()),
-            home,
+            distro_name: host.distro_name,
+            hostname: host.hostname,
+            root_total: host.root_total,
+            root_used: host.root_used,
+            disk_map: DiskMapState::new(host.home.clone()),
+            home: host.home,
             scan_ms: 0,
             results: Vec::new(),
             selection: empty_sel,
@@ -272,6 +283,8 @@ impl App {
             preset_flash: 0.0,
             tick_count: 0,
             hit_map: HitMap::default(),
+            active_modal: None,
+            modal_queue: VecDeque::new(),
             should_exit: None,
             status_hint: None,
         }
@@ -279,27 +292,14 @@ impl App {
 
     /// Construct an `App` straight in `Workspace` mode (great for tests & post-scan).
     pub fn from_scan(
-        distro_name: String,
-        hostname: String,
-        root_total: u64,
-        root_used: u64,
-        home: PathBuf,
+        host: HostInfo,
         out: ScanOutput,
         selection: Selection,
         guards: BTreeMap<&'static str, String>,
         theme: Theme,
         reduce_motion: bool,
     ) -> Self {
-        let mut app = Self::new_scanning(
-            distro_name,
-            hostname,
-            root_total,
-            root_used,
-            home,
-            out.results.len(),
-            theme,
-            reduce_motion,
-        );
+        let mut app = Self::new_scanning(host, out.results.len(), theme, reduce_motion);
         app.finish_scan(out, selection, guards);
         app
     }
@@ -341,6 +341,9 @@ impl App {
                 self.mini_broom.step(dt);
                 self.selected_bytes_anim.step(dt);
                 self.row_pulses.retain_mut(|p| p.step(dt));
+                if let Some(modal) = &mut self.active_modal {
+                    modal.anim.step(dt);
+                }
                 if self.preset_flash > 0.0 {
                     self.preset_flash = (self.preset_flash - dt).max(0.0);
                 }

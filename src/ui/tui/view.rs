@@ -44,7 +44,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         AppPhase::Victory => draw_executing(frame, app, area, true),
     }
 
-    if app.show_help && app.phase == AppPhase::Workspace {
+    if let Some(modal) = &app.active_modal {
+        crate::ui::tui::modals::draw_modal(frame, modal, area, app.palette);
+    } else if app.show_help && app.phase == AppPhase::Workspace {
         draw_help_modal(frame, app, area);
     }
 }

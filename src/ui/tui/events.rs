@@ -4,6 +4,7 @@
 //! presets, tab switching, mouse click/scroll) is unit- and `TestBackend`-testable.
 
 use crate::ui::tui::app::{App, AppPhase, Focus, Tab, TuiExit};
+use crate::ui::tui::modals::{self, ModalDecision};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 
@@ -53,6 +54,22 @@ pub fn handle_key(app: &mut App, key: KeyEvent) -> EventEffect {
 }
 
 fn handle_workspace_key(app: &mut App, key: KeyEvent) -> EventEffect {
+    if let Some(modal) = app.active_modal.as_mut() {
+        let decision = modals::handle_modal_key(modal, key);
+        match decision {
+            ModalDecision::Pending => {}
+            ModalDecision::Proceed => {
+                app.active_modal = None;
+            }
+            ModalDecision::Abort => {
+                app.active_modal = None;
+                app.modal_queue.clear();
+                app.should_exit = Some(TuiExit::Abort);
+            }
+        }
+        return EventEffect::None;
+    }
+
     if app.show_help {
         if matches!(
             key.code,
@@ -243,10 +260,8 @@ fn handle_history_key(app: &mut App, key: KeyEvent) -> EventEffect {
         KeyCode::Up | KeyCode::Char('k') => {
             app.history.cursor = app.history.cursor.saturating_sub(1);
         }
-        KeyCode::Down | KeyCode::Char('j') => {
-            if len > 0 {
-                app.history.cursor = (app.history.cursor + 1).min(len - 1);
-            }
+        KeyCode::Down | KeyCode::Char('j') if len > 0 => {
+            app.history.cursor = (app.history.cursor + 1).min(len - 1);
         }
         _ => {}
     }
