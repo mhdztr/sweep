@@ -61,7 +61,19 @@ fn handle_workspace_key(app: &mut App, key: KeyEvent) -> EventEffect {
             ModalDecision::Proceed => {
                 app.active_modal = None;
             }
-            ModalDecision::Abort => {
+            ModalDecision::Cancel => {
+                app.active_modal = None;
+                app.modal_queue.clear();
+                app.status_hint = Some(
+                    if app.palette.unicode {
+                        "cancelled · back to selection"
+                    } else {
+                        "cancelled | back to selection"
+                    }
+                    .into(),
+                );
+            }
+            ModalDecision::QuitApp => {
                 app.active_modal = None;
                 app.modal_queue.clear();
                 app.should_exit = Some(TuiExit::Abort);

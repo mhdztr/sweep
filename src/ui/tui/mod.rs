@@ -239,8 +239,17 @@ pub fn run_scan_and_workspace(
     Ok((out, guards, exit))
 }
 
-/// Run the cohesive interactive `sweep clean` flow (Scan -> Workspace -> Modals).
-/// Keeps the terminal open across Workspace and all confirmation modals.
+/// Result of running the safety gate modal sequence.
+enum GateOutcome {
+    Confirmed(BTreeMap<String, GateAck>),
+    BackToWorkspace,
+    QuitApp,
+}
+
+/// Run the cohesive interactive `sweep clean` flow (Scan -> Workspace <-> Modals -> Exec).
+/// Pressing `Esc` in any confirmation modal returns cleanly to the workspace
+/// with selections preserved; `Ctrl-C` inside a modal or `q`/`Esc` in the
+/// workspace exits the whole program with exit code `2` and zero mutations.
 pub fn run_clean_with_gates(
     ctx: &Ctx,
     only: &[String],
@@ -249,24 +258,37 @@ pub fn run_clean_with_gates(
 ) -> io::Result<CleanSessionOutcome> {
     let mut term = TuiTerminal::enter()?;
     let mut app = run_scan_phase(&mut term, ctx, only, exclude, theme)?;
-    let exit = run_workspace_loop(&mut term, &mut app, ctx)?;
-    let items = match exit {
-        TuiExit::Abort => {
-            let _ = term.restore();
-            return Ok(CleanSessionOutcome::Aborted);
-        }
-        TuiExit::Proceed(items) if items.is_empty() => {
-            let _ = term.restore();
-            return Ok(CleanSessionOutcome::EmptySelection);
-        }
-        TuiExit::Proceed(items) => items,
-    };
 
-    let (gate_ack, _) = match run_gate_modals(&mut term, &mut app, ctx, &items)? {
-        Some(res) => res,
-        None => {
-            let _ = term.restore();
-            return Ok(CleanSessionOutcome::Aborted);
+    let (items, gate_ack) = loop {
+        let exit = run_workspace_loop(&mut term, &mut app, ctx)?;
+        let items = match exit {
+            TuiExit::Abort => {
+                let _ = term.restore();
+                return Ok(CleanSessionOutcome::Aborted);
+            }
+            TuiExit::Proceed(items) if items.is_empty() => {
+                let _ = term.restore();
+                return Ok(CleanSessionOutcome::EmptySelection);
+            }
+            TuiExit::Proceed(items) => items,
+        };
+
+        match run_gate_modals(&mut term, &mut app, ctx, &items)? {
+            GateOutcome::Confirmed(gate_ack) => break (items, gate_ack),
+            GateOutcome::BackToWorkspace => {
+                app.status_hint = Some(
+                    if app.palette.unicode {
+                        "cancelled · back to selection"
+                    } else {
+                        "cancelled | back to selection"
+                    }
+                    .into(),
+                );
+            }
+            GateOutcome::QuitApp => {
+                let _ = term.restore();
+                return Ok(CleanSessionOutcome::Aborted);
+            }
         }
     };
 
@@ -292,8 +314,14 @@ pub fn run_clean_with_gates(
                 trash: ctx.flags.trash,
             })
             .collect();
-        run_single_modal(&mut term, &mut app, ModalKind::P4Sudo { items: sudo_items })?
-            == ModalDecision::Proceed
+        match run_single_modal(&mut term, &mut app, ModalKind::P4Sudo { items: sudo_items })? {
+            ModalDecision::Proceed => true,
+            ModalDecision::QuitApp => {
+                let _ = term.restore();
+                return Ok(CleanSessionOutcome::Aborted);
+            }
+            ModalDecision::Cancel | ModalDecision::Pending => false,
+        }
     } else {
         false
     };
@@ -614,7 +642,7 @@ fn run_gate_modals(
     app: &mut App,
     ctx: &Ctx,
     items: &[Selected],
-) -> io::Result<Option<(BTreeMap<String, GateAck>, bool)>> {
+) -> io::Result<GateOutcome> {
     let mut gate_ack = BTreeMap::new();
     let confirm_items: Vec<ConfirmItem> = items
         .iter()
@@ -639,11 +667,14 @@ fn run_gate_modals(
                 .unwrap_or_else(|| "application state changed".into()),
         })
         .collect();
-    if !guard_items.is_empty()
-        && run_single_modal(term, app, ModalKind::P6Guard { items: guard_items })?
-            != ModalDecision::Proceed
-    {
-        return Ok(None);
+    if !guard_items.is_empty() {
+        match run_single_modal(term, app, ModalKind::P6Guard { items: guard_items })? {
+            ModalDecision::Proceed => {}
+            ModalDecision::QuitApp => return Ok(GateOutcome::QuitApp),
+            ModalDecision::Cancel | ModalDecision::Pending => {
+                return Ok(GateOutcome::BackToWorkspace);
+            }
+        }
     }
 
     // 2. P2 caution rules (including scrollable orphan list & coredumps).
@@ -688,8 +719,12 @@ fn run_gate_modals(
             is_coredump,
             trash: ctx.flags.trash,
         };
-        if run_single_modal(term, app, kind)? != ModalDecision::Proceed {
-            return Ok(None);
+        match run_single_modal(term, app, kind)? {
+            ModalDecision::Proceed => {}
+            ModalDecision::QuitApp => return Ok(GateOutcome::QuitApp),
+            ModalDecision::Cancel | ModalDecision::Pending => {
+                return Ok(GateOutcome::BackToWorkspace);
+            }
         }
         gate_ack.insert(
             item.id.to_string(),
@@ -711,16 +746,19 @@ fn run_gate_modals(
                 .is_some_and(|&idx| app.results[idx].tier == crate::rules::Tier::Destructive)
         })
         .count();
-    if run_single_modal(
+    match run_single_modal(
         term,
         app,
         ModalKind::P1Summary {
             items: confirm_items,
             destructive_count,
         },
-    )? != ModalDecision::Proceed
-    {
-        return Ok(None);
+    )? {
+        ModalDecision::Proceed => {}
+        ModalDecision::QuitApp => return Ok(GateOutcome::QuitApp),
+        ModalDecision::Cancel | ModalDecision::Pending => {
+            return Ok(GateOutcome::BackToWorkspace);
+        }
     }
 
     // 4. P3 destructive typed `PURGE` & P5 docker/podman `volumes`.
@@ -771,9 +809,12 @@ fn run_gate_modals(
                 typed: String::new(),
                 is_volume: false,
             };
-            if run_single_modal(term, app, ModalKind::P3OrP5Typed(gate))? != ModalDecision::Proceed
-            {
-                return Ok(None);
+            match run_single_modal(term, app, ModalKind::P3OrP5Typed(gate))? {
+                ModalDecision::Proceed => {}
+                ModalDecision::QuitApp => return Ok(GateOutcome::QuitApp),
+                ModalDecision::Cancel | ModalDecision::Pending => {
+                    return Ok(GateOutcome::BackToWorkspace);
+                }
             }
             gate_ack.insert(
                 item.id.to_string(),
@@ -797,9 +838,12 @@ fn run_gate_modals(
                 typed: String::new(),
                 is_volume: true,
             };
-            if run_single_modal(term, app, ModalKind::P3OrP5Typed(gate))? != ModalDecision::Proceed
-            {
-                return Ok(None);
+            match run_single_modal(term, app, ModalKind::P3OrP5Typed(gate))? {
+                ModalDecision::Proceed => {}
+                ModalDecision::QuitApp => return Ok(GateOutcome::QuitApp),
+                ModalDecision::Cancel | ModalDecision::Pending => {
+                    return Ok(GateOutcome::BackToWorkspace);
+                }
             }
             gate_ack
                 .entry(item.id.to_string())
@@ -813,5 +857,5 @@ fn run_gate_modals(
         }
     }
 
-    Ok(Some((gate_ack, true)))
+    Ok(GateOutcome::Confirmed(gate_ack))
 }

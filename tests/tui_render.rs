@@ -504,3 +504,105 @@ fn abort_sets_exit_without_changing_selection() {
     assert_eq!(app.should_exit, Some(TuiExit::Abort));
     assert_eq!(app.selection.selected(), before);
 }
+
+#[test]
+fn modal_esc_returns_to_workspace_and_ctrl_c_quits_program() {
+    let cases = vec![
+        ModalKind::P6Guard {
+            items: vec![GuardConfirmItem {
+                id: "browser-cache",
+                reason: "firefox running".into(),
+            }],
+        },
+        ModalKind::P2Caution {
+            item: RuleConfirmItem {
+                id: "dev-artifacts",
+                title: "Dev artifacts",
+                bytes: 1024,
+                files: 1,
+                note: None,
+                samples: Vec::new(),
+                needs_sudo: false,
+            },
+            entries: Vec::new(),
+            scroll: 0,
+            is_coredump: false,
+            trash: false,
+        },
+        ModalKind::P1Summary {
+            items: vec![ConfirmItem {
+                id: "tmp",
+                bytes: 1024,
+                needs_sudo: false,
+                trash: false,
+            }],
+            destructive_count: 0,
+        },
+        ModalKind::P3OrP5Typed(TypedGate {
+            id: "downloads",
+            title: "Downloads".into(),
+            bytes: 1024,
+            files: 1,
+            note: None,
+            samples: Vec::new(),
+            expected: "PURGE",
+            typed: String::new(),
+            is_volume: false,
+        }),
+    ];
+
+    for kind in cases {
+        let mut m = ActiveModal::new(kind.clone(), true);
+        assert_eq!(
+            handle_modal_key(&mut m, key(KeyCode::Esc)),
+            ModalDecision::Cancel
+        );
+        assert_eq!(
+            handle_modal_key(
+                &mut m,
+                KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)
+            ),
+            ModalDecision::QuitApp
+        );
+
+        let mut app = sample_app(
+            Theme {
+                color: false,
+                unicode: false,
+            },
+            true,
+        );
+        app.active_modal = Some(ActiveModal::new(kind, true));
+        handle_key(&mut app, key(KeyCode::Esc));
+        assert!(app.active_modal.is_none());
+        assert_eq!(app.should_exit, None, "Esc in modal must stay in workspace");
+        assert!(
+            app.status_hint
+                .as_deref()
+                .is_some_and(|s| s.contains("back to selection"))
+        );
+    }
+}
+
+#[test]
+fn keycap_footer_is_clear_contextual_and_ascii_safe() {
+    let mut app = sample_app(
+        Theme {
+            color: false,
+            unicode: false,
+        },
+        true,
+    );
+    let clean = render_to_string(&mut app, 118, 30);
+    assert!(clean.contains("[Space] toggle"), "{clean}");
+    assert!(clean.contains("[Enter] clean"), "{clean}");
+    assert!(clean.contains("[q] quit"), "{clean}");
+    assert!(clean.contains("preset: regular"), "{clean}");
+    assert!(clean.is_ascii(), "{clean}");
+
+    app.tab = Tab::DiskMap;
+    let map = render_to_string(&mut app, 118, 30);
+    assert!(map.contains("[Bksp] parent"), "{map}");
+    assert!(map.contains("[f] files/dirs"), "{map}");
+    assert!(map.is_ascii(), "{map}");
+}

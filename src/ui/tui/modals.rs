@@ -79,13 +79,16 @@ impl ActiveModal {
 pub enum ModalDecision {
     Pending,
     Proceed,
-    Abort,
+    /// Closes the modal and returns cleanly to the workspace selection list.
+    Cancel,
+    /// Exits the entire program (`Ctrl-C`) with abort semantics (exit 2).
+    QuitApp,
 }
 
 /// Pure key handler for all modal gates.
 pub fn handle_modal_key(modal: &mut ActiveModal, key: KeyEvent) -> ModalDecision {
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-        return ModalDecision::Abort;
+        return ModalDecision::QuitApp;
     }
 
     match &mut modal.kind {
@@ -96,7 +99,7 @@ pub fn handle_modal_key(modal: &mut ActiveModal, key: KeyEvent) -> ModalDecision
                 | KeyCode::Esc
                 | KeyCode::Char('q')
                 | KeyCode::Char('n')
-                | KeyCode::Char('N') => ModalDecision::Abort,
+                | KeyCode::Char('N') => ModalDecision::Cancel,
                 _ => ModalDecision::Pending,
             }
         }
@@ -131,12 +134,12 @@ pub fn handle_modal_key(modal: &mut ActiveModal, key: KeyEvent) -> ModalDecision
                 | KeyCode::Esc
                 | KeyCode::Char('q')
                 | KeyCode::Char('n')
-                | KeyCode::Char('N') => ModalDecision::Abort,
+                | KeyCode::Char('N') => ModalDecision::Cancel,
                 _ => ModalDecision::Pending,
             }
         }
         ModalKind::P3OrP5Typed(gate) => match key.code {
-            KeyCode::Esc => ModalDecision::Abort,
+            KeyCode::Esc => ModalDecision::Cancel,
             KeyCode::Backspace => {
                 gate.typed.pop();
                 ModalDecision::Pending
@@ -255,8 +258,8 @@ fn draw_p6(frame: &mut Frame, items: &[GuardConfirmItem], area: Rect, pal: Palet
     lines.push(Line::from(vec![
         Span::styled("[y] ", pal.caution()),
         Span::styled("Continue anyway    ", pal.body()),
-        Span::styled("[Enter/Esc] ", pal.muted()),
-        Span::styled("Cancel (default)", pal.muted()),
+        Span::styled("[Esc/Enter] ", pal.bright()),
+        Span::styled("back to list", pal.muted()),
     ]));
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
@@ -376,8 +379,8 @@ fn draw_p2(
         Line::from(vec![
             Span::styled("[y] ", pal.caution()),
             Span::styled("Confirm rule    ", pal.body()),
-            Span::styled("[Enter/Esc] ", pal.muted()),
-            Span::styled("Abort (default)", pal.muted()),
+            Span::styled("[Esc/Enter] ", pal.bright()),
+            Span::styled("back to list", pal.muted()),
         ]),
     ];
     frame.render_widget(Paragraph::new(footer), chunks[2]);
@@ -459,8 +462,8 @@ fn draw_p1(
     lines.push(Line::from(vec![
         Span::styled("[y] ", pal.safe()),
         Span::styled("Proceed    ", pal.body()),
-        Span::styled("[Enter/Esc] ", pal.muted()),
-        Span::styled("Cancel (default)", pal.muted()),
+        Span::styled("[Esc/Enter] ", pal.bright()),
+        Span::styled("back to list", pal.muted()),
     ]));
     frame.render_widget(Paragraph::new(lines), inner);
 }
@@ -645,8 +648,8 @@ fn draw_typed_gate(
                 pal.muted()
             },
         ),
-        Span::styled("[Esc] ", pal.muted()),
-        Span::styled("abort", pal.muted()),
+        Span::styled("[Esc] ", pal.bright()),
+        Span::styled("back to list", pal.muted()),
     ]);
     frame.render_widget(Paragraph::new(footer), chunks[5]);
 }

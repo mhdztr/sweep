@@ -150,12 +150,13 @@ fn draw_workspace(frame: &mut Frame, app: &mut App, area: Rect) {
     } else {
         3
     };
+    let footer_h = if area.height >= 16 { 2 } else { 1 };
     let root = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(header_h), // tidy header card
             Constraint::Min(6),           // active tab body
-            Constraint::Length(1),        // crisp 1-line footer
+            Constraint::Length(footer_h), // status bar + styled keycap guide
         ])
         .split(area);
 
@@ -1345,12 +1346,31 @@ fn draw_executing(frame: &mut Frame, app: &App, area: Rect, victory: bool) {
     frame.render_widget(Paragraph::new(lines), chunks[5]);
 }
 
-/// Tidy 1-line footer: totals left, concise key hints right.
+/// Build visually distinct `[Key] description` spans so hotkeys and labels never blur together.
+fn keycap_spans(pairs: &[(&str, &str)], pal: crate::ui::theme::Palette) -> Vec<Span<'static>> {
+    let key_style = if pal.color {
+        pal.bright_bold().bg(theme::rgb(theme::SURFACE_HL))
+    } else {
+        pal.bright_bold()
+    };
+    let mut spans = vec![Span::raw(" ")];
+    for (i, &(key, desc)) in pairs.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("  "));
+        }
+        spans.push(Span::styled(format!("[{key}]"), key_style));
+        spans.push(Span::styled(format!(" {desc}"), pal.muted()));
+    }
+    spans
+}
+
+/// Crystal-clear 2-line footer: status summary above, styled contextual keycap badges below.
 fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
     let pal = app.palette;
     let sym = pal.symbols();
     let totals = app.selection.totals();
-    let left = if let Some(msg) = &app.status_hint {
+
+    let status_text = if let Some(msg) = &app.status_hint {
         sanitize(msg, pal.unicode)
     } else {
         format!(
@@ -1364,18 +1384,70 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
             totals.locked_count
         )
     };
-    let right = if area.width >= 96 {
-        "Space toggle  a safe  n none  p preset  / filter  Tab inspect  Enter run  ? help  q quit "
+    let preset_tag = format!("preset: {} ", app.selection.preset().as_str());
+    let status_style = if app.status_hint.is_some() {
+        pal.caution()
     } else {
-        "Space  p preset  / filter  Enter run  ? help  q quit "
+        pal.body()
     };
-    let pad = (area.width as usize).saturating_sub(left.len() + right.len());
-    let line = Line::from(vec![
-        Span::styled(left, pal.body()),
-        Span::raw(" ".repeat(pad)),
-        Span::styled(right, pal.muted()),
-    ]);
-    frame.render_widget(Paragraph::new(line), area);
+
+    let pairs: &[(&str, &str)] = match app.tab {
+        Tab::Clean if app.filter_active => &[
+            ("Type", "filter"),
+            ("Up/Dn", "move"),
+            ("Enter", "keep"),
+            ("Esc", "clear"),
+        ],
+        Tab::Clean if area.width >= 106 => &[
+            ("Space", "toggle"),
+            ("a", "all-safe"),
+            ("n", "none"),
+            ("p", "preset"),
+            ("/", "search"),
+            ("Tab", "inspect"),
+            ("Enter", "clean"),
+            ("?", "help"),
+            ("q", "quit"),
+        ],
+        Tab::Clean => &[
+            ("Space", "toggle"),
+            ("p", "preset"),
+            ("/", "search"),
+            ("Enter", "clean"),
+            ("?", "help"),
+            ("q", "quit"),
+        ],
+        Tab::DiskMap => &[
+            ("j/k", "move"),
+            ("Enter", "open dir"),
+            ("Bksp", "parent"),
+            ("f", "files/dirs"),
+            ("1-4", "tabs"),
+            ("q", "quit"),
+        ],
+        Tab::History => &[("j/k", "select run"), ("1-4", "tabs"), ("q", "quit")],
+        Tab::Doctor => &[("1-4", "tabs"), ("q", "quit")],
+    };
+
+    if area.height >= 2 {
+        let rows = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(1), Constraint::Length(1)])
+            .split(area);
+        let pad = (rows[0].width as usize).saturating_sub(status_text.len() + preset_tag.len());
+        let status_line = Line::from(vec![
+            Span::styled(status_text, status_style),
+            Span::raw(" ".repeat(pad)),
+            Span::styled(preset_tag, pal.dim()),
+        ]);
+        frame.render_widget(Paragraph::new(status_line), rows[0]);
+        frame.render_widget(
+            Paragraph::new(Line::from(keycap_spans(pairs, pal))),
+            rows[1],
+        );
+    } else {
+        frame.render_widget(Paragraph::new(Line::from(keycap_spans(pairs, pal))), area);
+    }
 }
 
 /// Centered monochrome `?` keymap overlay.
