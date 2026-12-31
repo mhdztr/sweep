@@ -5,7 +5,7 @@
 > release-build / msrv), `security.yml` (deny, machete, actionlint, typos,
 > dependency-review), `scheduled.yml` (CodeQL, Scorecard, beta), `release.yml`
 > (tag-gated matrix build, man page/completions/systemd units, SBOM, SLSA
-> provenance, `audit-bin`, draft release, and gated `aur` job), and
+> provenance, `audit-bin`, published release, and gated `aur` job), and
 > `packaging.yml` (PKGBUILD shellcheck + archlinux `.SRCINFO` check).
 > `dist/sweep.{service,timer}` and `packaging/aur/{sweep-bin,sweep}/` are in
 > place. GitHub-side settings (branch/tag protection, secret scanning,
@@ -261,7 +261,7 @@ attestation steps run.
 `attest` use `always() && !cancelled() && needs.<upstream>.result == 'success'`
 so skipping `preflight` on `workflow_dispatch` does not transitively skip them
 via GitHub Actions' implicit `success()`. `publish` also depends on
-`audit-bin` so any binary audit failure blocks draft release creation.
+`audit-bin` so any binary audit failure blocks release creation.
 
 ### 6.2 Jobs
 
@@ -272,7 +272,7 @@ via GitHub Actions' implicit `success()`. `publish` also depends on
 | `package` | `sweep-v<ver>-<target>.tar.gz` containing `sweep`, `LICENSE`, `README.md`, `CHANGELOG.md`; sibling `.sha256` per archive plus one aggregate `checksums.sha256`. Also a `sweep-v<ver>-src.tar.gz` (source + `Cargo.lock`, `LICENSE`, README, CHANGELOG) for the source AUR package. M7 adds man page, completions, systemd units. |
 | `sbom` | `cargo-cyclonedx` → `sweep-v<ver>.cdx.json`, attached to the release. |
 | `attest` | `actions/attest-build-provenance` for every archive (SLSA); `gh attestation verify` must succeed. |
-| `publish` | `gh release create --draft` with notes from `CHANGELOG.md`; attach everything; manual publish. |
+| `publish` | `gh release create` with notes from `CHANGELOG.md`; attach everything and publish directly. |
 | `audit-bin` | `cargo audit bin` on each shipped binary (audits what was built, not just the lockfile). |
 | `aur` | Optional, gated: regenerate `sweep-bin` checksums and open a PR in this repo. Actual AUR push stays manual (§7.1). |
 
@@ -308,10 +308,9 @@ job also writes one aggregate `checksums.sha256` covering all archives.
 4. Watch `release.yml`: preflight, matrix, checksums, SBOM, attestation.
 5. Verify locally: `sha256sum -c checksums.sha256`, `gh attestation verify`,
    `cargo audit bin`.
-6. Publish the draft release.
-7. Update AUR `sweep-bin` (checksum + `pkgver`), then `sweep` (the source
+6. Update AUR `sweep-bin` (checksum + `pkgver`), then `sweep` (the source
    tarball changes every release); build both in a clean chroot before pushing.
-8. If broken: yank/delete the draft, fix, tag a new patch version.
+7. If broken: delete or supersede the bad release, fix, tag a new patch version.
 
 ---
 
@@ -484,7 +483,8 @@ every host, so that check is a maintainer step).
 `sweep-bin` checksums and opens a PR in this repo, while the actual AUR push
 stays manual (§7.1). `cargo audit bin` runs in `audit-bin` against the musl
 binary so `cargo auditable` metadata is proven on every tag. `preflight`, SBOM,
-attestation, `.sha256`, and the draft release stay as scaffolded. Run
+attestation, `.sha256`, and the `publish` job stay as scaffolded (creating a
+published GitHub Release directly). Run
 `actionlint` locally before pushing workflow edits.
 
 **Release-candidate gate.** All local test targets pass (including M3–M6
@@ -594,7 +594,7 @@ deliberately **not** a required check (§8).
 
 **M7 (release):**
 
-- [ ] Tag `v0.1.0` produces a draft release with target archives, a source
+- [ ] Tag `v0.1.0` produces a release with target archives, a source
       tarball, `.sha256` files, and an SBOM.
 - [ ] `sha256sum -c checksums.sha256` and `gh attestation verify` succeed on a
       clean machine.
@@ -624,7 +624,7 @@ matrix remains the real release gate; CI cannot substitute for it.
 | CI cannot test Arch/sudo | false confidence | documented out-of-scope list; M7 manual VM matrix is the gate |
 | Too many jobs | slow PRs | concurrency cancellation, timeouts, slow checks moved to scheduled |
 | Machete ignores hide real junk | dependency bloat | every ignore names a milestone; list reviewed each milestone |
-| Release automation goes wrong | bad artifacts | draft releases + reviewer environment + never reuse a tag |
+| Release automation goes wrong | bad artifacts | dry-run workflow + reviewer environment + never reuse a tag |
 
 ---
 
