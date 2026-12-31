@@ -3,7 +3,7 @@
 # Maintainer: mhdztr <zakkithoriq@gmail.com>
 
 pkgname=sweep-bin
-pkgver=0.2.0
+pkgver=0.2.1
 pkgrel=1
 pkgdesc='Advanced, safety-first storage cleaner for Linux (prebuilt static binary)'
 arch=('x86_64')

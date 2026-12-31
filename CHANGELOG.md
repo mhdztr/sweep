@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2027-01-01
+
+### Added
+
+- **PyPI (`sweep-linux`) packaging:**
+  - Added `pyproject.toml` using `maturin` (`bindings = "bin"`, dynamic version
+    from `Cargo.toml`) to ship the native Rust `sweep` binary via `pip`,
+    `pipx`, and `uv`.
+  - Added `build-wheels` (`manylinux` x86_64/aarch64, `musllinux_1_2` x86_64,
+    and `sdist`) and OIDC Trusted Publishing `pypi` job to
+    `.github/workflows/release.yml`.
+
+### Fixed
+
+- Applied `rustfmt` formatting in `src/scan/walker.rs` so the CI `fmt` check
+  passes.
+
 ## [0.2.0] - 2026-12-31
 
 ### Added
@@ -31,13 +48,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     zero-SGR pure monochrome output under `--no-color`.
   - Added headless `TestBackend` rendering and interaction tests
     (`tests/tui_render.rs`) and refreshed PTY/mutation-free tests.
-- **PyPI (`sweep-linux`) packaging:**
-  - Added `pyproject.toml` using `maturin` (`bindings = "bin"`, dynamic version
-    from `Cargo.toml`) to ship the native Rust `sweep` binary via `pip`,
-    `pipx`, and `uv`.
-  - Added `build-wheels` (`manylinux` x86_64/aarch64, `musllinux_1_2` x86_64,
-    and `sdist`) and OIDC Trusted Publishing `pypi` job to
-    `.github/workflows/release.yml`.
 - **Documentation & Visual Identity:**
   - Redesigned `README.md` with an ASCII broom logo (`docs/assets/logo.png`)
     and authentic Retina TUI screenshots (`docs/assets/screenshot-*.png`).

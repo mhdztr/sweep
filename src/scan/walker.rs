@@ -339,7 +339,11 @@ pub fn walk(root: &Path, opts: &WalkOptions) -> Result<WalkStats, ScanError> {
                     Ok(m) => (
                         m.modified().ok(),
                         Some(m.dev()),
-                        if kind == EntryKind::Symlink { 0 } else { m.len() },
+                        if kind == EntryKind::Symlink {
+                            0
+                        } else {
+                            m.len()
+                        },
                     ),
                     Err(_) => {
                         stat_errors_cb.fetch_add(1, Ordering::Relaxed);
@@ -374,7 +378,10 @@ pub fn walk(root: &Path, opts: &WalkOptions) -> Result<WalkStats, ScanError> {
                     entry.client_state = Some(stat_info(len, mtime, dev));
                     return true;
                 }
-                if exclude_paths.iter().any(|excluded| entry.path() == *excluded || entry.path().starts_with(excluded)) {
+                if exclude_paths
+                    .iter()
+                    .any(|excluded| entry.path() == *excluded || entry.path().starts_with(excluded))
+                {
                     skipped_cb.bump(SkipKind::Excluded);
                     return false;
                 }
