@@ -7,6 +7,8 @@
 
 # Generated artifacts (release.yml produces these in CI; never commit)
 /release-dist/
+/wheel-dist/
+*.whl
 *.cdx.json
 *.cdx.xml
 
