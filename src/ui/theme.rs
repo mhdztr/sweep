@@ -363,8 +363,8 @@ mod tests {
 
     #[test]
     fn sanitize_strips_controls_always_and_non_ascii_when_disabled() {
-        let raw = "ok\x1b[2J\u{9b}31m\x7f café";
-        assert_eq!(sanitize(raw, true), "ok[2J31m café");
-        assert_eq!(sanitize(raw, false), "ok[2J31m caf");
+        let raw = "ok\x1b[2J\u{9b}31m\x7f testé";
+        assert_eq!(sanitize(raw, true), "ok[2J31m testé");
+        assert_eq!(sanitize(raw, false), "ok[2J31m test");
     }
 }
