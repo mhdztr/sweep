@@ -237,7 +237,10 @@ mod tests {
             },
         );
         let lines: Vec<&str> = s.split('\n').collect();
-        assert_eq!(lines[0], "sweep 0.1.0 - storage cleaner");
+        assert_eq!(
+            lines[0],
+            concat!("sweep ", env!("CARGO_PKG_VERSION"), " - storage cleaner")
+        );
         assert!(lines[1].starts_with("root: 1 TiB total"));
         assert_eq!(lines[2], "", "blank line after header");
         assert!(display_width(lines[0]) <= 40 && display_width(lines[1]) <= 40);
@@ -261,7 +264,11 @@ mod tests {
         assert!(lines[0].starts_with('╭') && lines[0].ends_with('╮'));
         assert!(lines[3].starts_with('╰') && lines[3].ends_with('╯'));
         assert!(lines[4].is_empty(), "trailing blank line");
-        assert!(lines[1].contains("sweep 0.1.0 · storage cleaner"));
+        assert!(lines[1].contains(concat!(
+            "sweep ",
+            env!("CARGO_PKG_VERSION"),
+            " · storage cleaner"
+        )));
         assert!(lines[1].contains("arch linux · testhost"));
     }
 

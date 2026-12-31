@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-31
+
+### Added
+
+- **Monochrome-First + Surgical Signal Color animated Ratatui TUI (D18):**
+  - Replaced the flat inline checklist with a fullscreen 4-tab workspace
+    (`Clean`, `Map`, `History`, `Doctor`) powered by `ratatui` 0.30,
+    `crossterm` 0.29, `tui-big-text`, `tui-piechart`, and `tui-bar-graph`.
+  - Added deterministic ASCII broom & dust-particle physics
+    (`src/ui/motion.rs`, `src/ui/art.rs`): Broom Patrol scan stage, header
+    mini-broom swish, clutter-clearing sweep execution stage, victory sparkles,
+    odometer byte counter tweens, row toggle ripples, and `SWEEP_REDUCE_MOTION=1`
+    support.
+  - Added live `/` filtering, scrollable ASCII-tree Inspector, clickable
+    `[Safe|Reg|Full]` preset pills, mouse click/scroll support, and Vim/arrow
+    navigation.
+  - Added centered dimmed-backdrop `P1`–`P6` confirmation modals including
+    interactive `[P][U][R][G][E]` and `volumes` letter-slot boxes with
+    horizontal shake + coral flash on mistype and clean `TuiTerminal::suspend()`
+    / `resume()` handoff around `P4` sudo prompts.
+  - Added strict 7-bit ASCII border sets (`+-+|`, `=`) under `--no-unicode` and
+    zero-SGR pure monochrome output under `--no-color`.
+  - Added headless `TestBackend` rendering and interaction tests
+    (`tests/tui_render.rs`) and refreshed PTY/mutation-free tests.
+- **Documentation & Visual Identity:**
+  - Redesigned `README.md` with an ASCII broom logo (`docs/assets/logo.png`)
+    and authentic Retina TUI screenshots (`docs/assets/screenshot-*.png`).
+
+### Changed
+
+- Redesigned static CLI views (`scan`, `top`, `doctor`, `history`,
+  `rules list`), scrollback cleanup receipt (`src/ui/summary.rs`), and the
+  1-line animated mini-broom stderr spinner (`src/ui/progress.rs`) to share the
+  Monochrome-First + Surgical Signal aesthetic with hairline tables and
+  proportional weight bars.
+- Replaced the hand-rolled ~990-line `unsafe` termios module (`src/ui/tty.rs`)
+  with `crossterm` plus a minimal SIGINT guard (`src/ui/signal.rs`), and
+  retired `inquire`.
+
+### Fixed
+
+- Pressing `Esc` (or cancel-by-default keys) inside confirmation modals now
+  closes the modal and returns cleanly to the selection list with checkboxes
+  preserved instead of exiting the whole program; `Ctrl-C` exits immediately
+  with code `2`.
+- Replaced the cramped 1-line footer with a crystal-clear 2-line status bar and
+  contextual styled keycap guide (`[Space] toggle`, `[Enter] clean`, etc.)
+  that clearly separates hotkeys from descriptions.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added
@@ -108,9 +157,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Notes
 
-`0.1.0` code, tests, docs, systemd units, and AUR packaging recipes are
-complete locally; tagging `v0.1.0` and running the fresh-VM OS matrix remain
-maintainer acceptance items.
-
-- Version `0.1.0` is **unreleased**; this section absorbs changes until the
-  first tag (M7).
+`0.1.0` shipped the M0–M7 core CLI, rule library, confirmation gates, sudo
+system pass, systemd units, and AUR packaging recipes.
