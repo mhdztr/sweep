@@ -246,12 +246,26 @@ impl Selection {
         }
     }
 
+    /// Move the cursor directly to `idx`, clamped to the row bounds.
+    pub fn set_cursor(&mut self, idx: usize) {
+        if self.rows.is_empty() {
+            self.cursor = 0;
+        } else {
+            self.cursor = idx.min(self.rows.len() - 1);
+        }
+    }
+
     // ---- space ----
 
     /// Toggle the cursor row. No-op for Locked/Disabled/ReportOnly.
     /// For Guarded: toggles `checked` (P6 is enforced by the gate, not core).
     pub fn toggle_current(&mut self) {
-        let Some(row) = self.rows.get_mut(self.cursor) else {
+        self.toggle_at(self.cursor);
+    }
+
+    /// Toggle row at `idx` if toggleable. No-op for Locked/Disabled/ReportOnly.
+    pub fn toggle_at(&mut self, idx: usize) {
+        let Some(row) = self.rows.get_mut(idx) else {
             return;
         };
         match &mut row.state {
@@ -314,7 +328,7 @@ impl Selection {
     /// Re-apply `preset`'s defaults, discarding manual selection.
     /// `i_know_what_im_doing` is sticky (see [`Selection::new`]): a preset cycle
     /// re-applies *preset* defaults, it does not revoke the CLI-level unlock.
-    fn set_preset(&mut self, preset: Preset) {
+    pub fn set_preset(&mut self, preset: Preset) {
         self.preset = preset;
         let i_know = self.i_know_what_im_doing;
         for row in &mut self.rows {

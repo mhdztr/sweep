@@ -206,6 +206,16 @@ pub enum Preset {
     Full,
 }
 
+impl Preset {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Preset::Safe => "safe",
+            Preset::Regular => "regular",
+            Preset::Full => "full",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum TierArg {
     Safe,

@@ -12,6 +12,7 @@ pub mod summary;
 pub mod table;
 pub mod theme;
 pub mod tty;
+pub mod tui;
 
 use crate::ctx::Ctx;
 use crate::ui::format::format_bytes;

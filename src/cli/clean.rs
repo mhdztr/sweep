@@ -15,7 +15,7 @@ use crate::ctx::Ctx;
 use crate::exec::{self, GateAck, Plan, PlanItem};
 use crate::scan::{self, ScanEvent};
 use crate::ui::Theme;
-use crate::ui::checklist::{Outcome, Selected, Selection, run_interactive};
+use crate::ui::checklist::{Outcome, Selected, Selection};
 use crate::ui::confirm::{self, ConfirmItem, ConfirmOutcome};
 use crate::ui::format::format_bytes;
 use std::collections::BTreeMap;
@@ -85,38 +85,38 @@ pub fn run(root: Root, only: &[String], exclude: &[String], no_prompt: bool) -> 
         return 1;
     }
 
-    // M1 spinner pattern (see `cli/scan.rs`): stderr only, never with --quiet.
-    let cancel = Arc::new(AtomicBool::new(false));
-    let show_spinner = !ctx.flags.quiet && std::io::stderr().is_terminal();
-    let (tx, rx) = mpsc::channel::<ScanEvent>();
-    let spinner = crate::ui::progress::ScanSpinner::spawn(
-        crate::rules::scan_registry_with_custom(&ctx.config.custom).len(),
-        rx,
-        show_spinner,
-        ctx.flags.unicode,
-    );
-    let mut out = scan::run_with_candidates(&ctx, cancel, Some(tx), true);
-    let _ = spinner.join();
-
-    // Option (A): filter the scan results BEFORE building the selection.
-    // `exclude` wins over `only` (CLI-UX section 2.2).
-    out.results.retain(|r| keep_rule(r.id, only, exclude));
-
-    let guards = process_guards(&ctx);
     let theme = Theme {
         color: ctx.flags.color,
         unicode: ctx.flags.unicode,
     };
-    let mut sel = Selection::new_with_presets(
-        &out.results,
-        ctx.effective_preset(),
-        ctx.flags.yes,
-        ctx.flags.i_know_what_im_doing,
-        &guards,
-        &ctx.config.presets,
-    );
 
     if scripted {
+        // M1 spinner pattern (see `cli/scan.rs`): stderr only, never with --quiet.
+        let cancel = Arc::new(AtomicBool::new(false));
+        let show_spinner = !ctx.flags.quiet && std::io::stderr().is_terminal();
+        let (tx, rx) = mpsc::channel::<ScanEvent>();
+        let spinner = crate::ui::progress::ScanSpinner::spawn(
+            crate::rules::scan_registry_with_custom(&ctx.config.custom).len(),
+            rx,
+            show_spinner,
+            ctx.flags.unicode,
+        );
+        let mut out = scan::run_with_candidates(&ctx, cancel, Some(tx), true);
+        let _ = spinner.join();
+
+        // Option (A): filter the scan results BEFORE building the selection.
+        // `exclude` wins over `only` (CLI-UX section 2.2).
+        out.results.retain(|r| keep_rule(r.id, only, exclude));
+
+        let guards = process_guards(&ctx);
+        let sel = Selection::new_with_presets(
+            &out.results,
+            ctx.effective_preset(),
+            ctx.flags.yes,
+            ctx.flags.i_know_what_im_doing,
+            &guards,
+            &ctx.config.presets,
+        );
         let items = sel.selected();
         if items.is_empty() {
             if ctx.flags.json {
@@ -183,21 +183,31 @@ pub fn run(root: Root, only: &[String], exclude: &[String], no_prompt: bool) -> 
         return execute_selected(&ctx, &out.results, &items, gate_ack);
     }
 
-    match run_interactive(&mut sel, &theme) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotConnected => {
-            eprintln!("{NO_TTY_COPY}");
-            1
-        }
-        Err(e) => {
-            eprintln!("error: {e}");
-            1
-        }
-        Ok(Outcome::Aborted) => {
+    let (out, guards, tui_exit) =
+        match crate::ui::tui::run_scan_and_workspace(&ctx, only, exclude, &theme) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotConnected => {
+                eprintln!("{NO_TTY_COPY}");
+                return 1;
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                return 1;
+            }
+            Ok(res) => res,
+        };
+
+    let outcome = match tui_exit {
+        crate::ui::tui::app::TuiExit::Abort => Outcome::Aborted,
+        crate::ui::tui::app::TuiExit::Proceed(items) => Outcome::Accepted(items),
+    };
+
+    match outcome {
+        Outcome::Aborted => {
             // SAFETY section 2: abort deletes nothing, exit 2.
             eprintln!("{ABORT_COPY}");
             2
         }
-        Ok(Outcome::Accepted(items)) => {
+        Outcome::Accepted(items) => {
             if items.is_empty() {
                 // CLI-UX section 3.2/section 6: an empty accept is a successful no-op.
                 println!("{EMPTY_SELECTION_COPY}");
