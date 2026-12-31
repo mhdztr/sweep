@@ -1,6 +1,7 @@
-//! Scan progress spinner (indicatif, stderr). Spec: plan §2.15.
+//! Animated 1-line mini-broom scan progress spinner on stderr (`indicatif`).
 
 use crate::scan::ScanEvent;
+use crate::ui::art;
 use indicatif::{ProgressBar, ProgressStyle};
 use std::io::IsTerminal;
 use std::sync::mpsc;
@@ -21,20 +22,35 @@ impl ScanSpinner {
                 return;
             }
             let pb = ProgressBar::new(total as u64);
-            let style =
-                ProgressStyle::with_template(" {msg} {bar} {pos}/{len} rules {elapsed_precise}")
-                    .unwrap_or_else(|_| ProgressStyle::default_bar())
-                    .progress_chars(if unicode { "█░" } else { "#-" });
+            let broom_frames = if unicode {
+                art::SPINNER_BROOM_UNICODE
+            } else {
+                art::SPINNER_BROOM_ASCII
+            };
+            let progress_chars = if unicode { "█░" } else { "#-" };
+            let template = " {spinner} [{bar:24}] {pos}/{len} rules  {msg}";
+            let style = ProgressStyle::with_template(template)
+                .unwrap_or_else(|_| ProgressStyle::default_bar())
+                .tick_strings(&[
+                    broom_frames[0],
+                    broom_frames[1],
+                    broom_frames[2],
+                    broom_frames[3],
+                    if unicode { "  ✓  " } else { "  v  " },
+                ])
+                .progress_chars(progress_chars);
             pb.set_style(style);
             pb.set_message(if unicode {
-                "Scanning…"
+                "scanning…"
             } else {
-                "Scanning..."
+                "scanning..."
             });
+            pb.enable_steady_tick(std::time::Duration::from_millis(90));
             while let Ok(ev) = rx.recv() {
-                if let ScanEvent::RuleDone { done, total, .. } = ev {
+                if let ScanEvent::RuleDone { id, done, total } = ev {
                     pb.set_length(total as u64);
                     pb.set_position(done as u64);
+                    pb.set_message(id);
                 }
             }
             pb.finish_and_clear();
@@ -52,10 +68,11 @@ impl RuleProgress {
         let pb = if show {
             let pb = ProgressBar::new_spinner();
             pb.set_style(
-                ProgressStyle::with_template("{spinner:.green} {msg}")
-                    .unwrap_or_else(|_| ProgressStyle::default_spinner()),
+                ProgressStyle::with_template(" {spinner} {msg}")
+                    .unwrap_or_else(|_| ProgressStyle::default_spinner())
+                    .tick_strings(&art::SPINNER_BROOM_ASCII),
             );
-            pb.enable_steady_tick(std::time::Duration::from_millis(80));
+            pb.enable_steady_tick(std::time::Duration::from_millis(90));
             Some(pb)
         } else {
             None
@@ -65,23 +82,19 @@ impl RuleProgress {
 
     pub fn start(&self) {
         if let Some(pb) = &self.pb {
-            pb.set_message("Executing...");
+            pb.set_message("sweeping...");
         }
     }
 
     pub fn start_rule(&self, id: &str) {
         if let Some(pb) = &self.pb {
-            pb.set_message(format!("Running {id}"));
+            pb.set_message(format!("sweeping {id}"));
         }
     }
 
-    pub fn update_rule(&self, _msg: &str) {
-        // no-op for minimal implementation
-    }
+    pub fn update_rule(&self, _msg: &str) {}
 
-    pub fn finish_rule(&self) {
-        // no-op
-    }
+    pub fn finish_rule(&self) {}
 
     pub fn finish(&self) {
         if let Some(pb) = &self.pb {

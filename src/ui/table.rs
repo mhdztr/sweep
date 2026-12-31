@@ -188,17 +188,10 @@ impl Cell {
     }
 }
 
-/// Vertical bar: `│` unicode, `|` ascii (plan §2.15/§4).
-fn vbar(unicode: bool) -> char {
-    if unicode { '│' } else { '|' }
-}
-
-/// One table row: `" │" + cell + "│" + … + "│"`. Cells render `" "` + content
-/// padded to (w−2) + `" "`; overflow squeezes the padding first.
+/// One hairline table row: clean whitespace-separated columns (no vertical grid boxes).
 fn render_line(cells: &[Cell], widths: &[usize], theme: &Theme) -> String {
-    let bar = vbar(theme.unicode);
-    let mut line = format!(" {bar}");
-    for (cell, w) in cells.iter().zip(widths) {
+    let mut line = String::from(" ");
+    for (i, (cell, w)) in cells.iter().zip(widths).enumerate() {
         let inner = w.saturating_sub(2);
         let pad = inner.saturating_sub(cell.visible(theme));
         let body = if cell.right {
@@ -207,25 +200,18 @@ fn render_line(cells: &[Cell], widths: &[usize], theme: &Theme) -> String {
             format!(" {}{} ", cell.render(theme), " ".repeat(pad))
         };
         line.push_str(&body);
-        line.push(bar);
+        if i + 1 < cells.len() {
+            line.push(' ');
+        }
     }
     line
 }
 
-/// Border row: unicode box-drawing (`┌┬┐├┼┤└┴┘`, `─`) or ASCII (`+`, `-`)
-/// when `theme.unicode` is false, plan §2.15/§4 require `+-+|` in the ascii
-/// golden (`--no-unicode` must emit no box-drawing glyphs at all).
-fn border_line(kind: BorderKind, widths: &[usize], unicode: bool) -> String {
-    let mut line = String::from(" ");
-    line.push(kind.lead(unicode));
-    for (i, w) in widths.iter().enumerate() {
-        if i > 0 {
-            line.push(kind.mid(unicode));
-        }
-        line.push_str(&kind.fill(unicode).to_string().repeat(*w));
-    }
-    line.push(kind.tail(unicode));
-    line
+/// Hairline horizontal divider row (Unicode `─` or ASCII `-`).
+fn border_line(_kind: BorderKind, widths: &[usize], unicode: bool) -> String {
+    let ch = if unicode { '─' } else { '-' };
+    let total: usize = widths.iter().sum::<usize>() + widths.len().saturating_sub(1);
+    format!(" {}", ch.to_string().repeat(total))
 }
 
 #[derive(Clone, Copy)]
@@ -233,36 +219,6 @@ enum BorderKind {
     Top,
     Mid,
     Bottom,
-}
-
-impl BorderKind {
-    fn lead(self, unicode: bool) -> char {
-        match (self, unicode) {
-            (_, false) => '+',
-            (BorderKind::Top, true) => '┌',
-            (BorderKind::Mid, true) => '├',
-            (BorderKind::Bottom, true) => '└',
-        }
-    }
-    fn mid(self, unicode: bool) -> char {
-        match (self, unicode) {
-            (_, false) => '+',
-            (BorderKind::Top, true) => '┬',
-            (BorderKind::Mid, true) => '┼',
-            (BorderKind::Bottom, true) => '┴',
-        }
-    }
-    fn tail(self, unicode: bool) -> char {
-        match (self, unicode) {
-            (_, false) => '+',
-            (BorderKind::Top, true) => '┐',
-            (BorderKind::Mid, true) => '┤',
-            (BorderKind::Bottom, true) => '┘',
-        }
-    }
-    fn fill(self, unicode: bool) -> char {
-        if unicode { '─' } else { '-' }
-    }
 }
 
 fn tier_color(tier: Tier) -> (u8, u8, u8) {
@@ -380,11 +336,21 @@ fn render_wide(results: &[RuleResult], width: usize, theme: &Theme, out: &mut St
         })
         .collect();
     let loc_cells: Vec<usize> = results.iter().map(|r| display_width(&r.location)).collect();
+    let max_bytes = results
+        .iter()
+        .filter(|r| r.applied)
+        .map(|r| r.info.bytes)
+        .max()
+        .unwrap_or(0);
     let size_cells: Vec<usize> = results
         .iter()
         .map(|r| {
             display_width(&if r.applied {
-                format_bytes(r.info.bytes)
+                format!(
+                    "{}  {}",
+                    crate::ui::art::weight_bar(r.info.bytes, max_bytes, 5, theme.unicode),
+                    format_bytes(r.info.bytes)
+                )
             } else {
                 if theme.unicode { "—" } else { "-" }.into()
             })
@@ -466,6 +432,15 @@ fn render_wide(results: &[RuleResult], width: usize, theme: &Theme, out: &mut St
                 segs[0] = Seg::plain(truncate(r.category, cat_room, theme.unicode));
             }
         }
+        let wide_size_cell = if r.applied {
+            let bar = crate::ui::art::weight_bar(r.info.bytes, max_bytes, 5, theme.unicode);
+            Cell::right(vec![
+                Seg::dim(format!("{bar}  ")),
+                Seg::plain(format_bytes(r.info.bytes)),
+            ])
+        } else {
+            size_cell(r, theme)
+        };
         out.push_str(&render_line(
             &[
                 tier_cell(r),
@@ -475,7 +450,7 @@ fn render_wide(results: &[RuleResult], width: usize, theme: &Theme, out: &mut St
                     widths[2].saturating_sub(2),
                     theme.unicode,
                 ))]),
-                size_cell(r, theme),
+                wide_size_cell,
                 files_cell(r, theme),
             ],
             &widths,
@@ -802,14 +777,15 @@ mod tests {
         );
         let lines: Vec<&str> = s.lines().collect();
         assert!(
-            lines[0].chars().all(|c| "+- ".contains(c)),
-            "ascii top border must be +/−:\n{s}"
+            lines[0].chars().all(|c| "- ".contains(c)),
+            "ascii hairline rule must use '-':\n{s}"
         );
         assert!(
-            lines[1].starts_with(" | tier"),
-            "ascii header row uses '|':\n{s}"
+            lines[1].starts_with("  tier"),
+            "ascii hairline header aligns cleanly:\n{s}"
         );
         assert!(s.contains("+ safe"), "ascii tier glyph:\n{s}");
+        assert!(s.contains("#####"), "ascii weight bar:\n{s}");
         assert!(
             !s.contains('│') && !s.contains('─') && !s.contains('┌'),
             "no box-drawing glyphs in ascii mode:\n{s}"

@@ -104,6 +104,7 @@ pub fn terminal_width() -> usize {
 /// content lines `c1` / `c3` (c2 dropped), hard-truncated to `width`.
 /// Returns the render ending in `\n\n` (blank line after the box).
 pub fn render_header(ctx: &Ctx, reclaimable: u64, width: usize, theme: &Theme) -> String {
+    let pal = theme::Palette::new(theme.color, theme.unicode);
     let separator = if theme.unicode { " · " } else { " - " };
     let c1 = format!(
         "sweep {}{separator}storage cleaner",
@@ -133,7 +134,15 @@ pub fn render_header(ctx: &Ctx, reclaimable: u64, width: usize, theme: &Theme) -
         );
     }
 
-    // The box itself must fit the terminal: hard-truncate c2 (and c3) first.
+    // Crisp monochrome wordmark header with segmented root disk bar inside a rounded box.
+    let segs = art::DiskSegments::from_root(
+        ctx.system.root_total,
+        ctx.system.root_used,
+        reclaimable,
+        0,
+        0,
+    );
+    let bar_text = segs.render_ansi(20, pal);
     let mut c2 = c2;
     let mut c3 = c3;
     if display_width(&c3) + 5 > width {
@@ -146,21 +155,30 @@ pub fn render_header(ctx: &Ctx, reclaimable: u64, width: usize, theme: &Theme) -
 
     let c1w = display_width(&c1);
     let c2w = display_width(&c2);
-    let c3w = display_width(&c3);
+    let c3_with_bar = format!("{c3}  {bar_text}");
+    let c3w = display_width(&c3_with_bar);
     let inner = (c1w + c2w + 5).max(c3w + 3);
     let gap = inner - c1w - c2w - 3; // ≥ 2 by construction
 
-    let row1 = format!("  {}{}{c2} ", theme.bold(&c1), " ".repeat(gap));
-    let row2 = format!("  {c3} ");
-    let row2 = format!("{row2}{}", " ".repeat(inner - display_width(&row2)));
+    let row1 = format!(
+        "  {}{}{} ",
+        pal.ansi_bold(theme::INK_BRIGHT, &c1),
+        " ".repeat(gap),
+        pal.ansi(theme::INK_MUTED, &c2)
+    );
+    let row2_content = format!("  {c3_with_bar} ");
+    let row2 = format!(
+        "{row2_content}{}",
+        " ".repeat(inner.saturating_sub(display_width(&row2_content)))
+    );
     let border = "─".repeat(inner);
 
     format!(
         "{top}\n{left}{row1}{right}\n{left}{row2}{right}\n{bot}\n\n",
-        top = theme.paint(INFO, &format!("╭{border}╮")),
-        left = theme.paint(INFO, "│"),
-        right = theme.paint(INFO, "│"),
-        bot = theme.paint(INFO, &format!("╰{border}╯")),
+        top = pal.ansi(theme::INK_DIM, &format!("╭{border}╮")),
+        left = pal.ansi(theme::INK_DIM, "│"),
+        right = pal.ansi(theme::INK_DIM, "│"),
+        bot = pal.ansi(theme::INK_DIM, &format!("╰{border}╯")),
     )
 }
 

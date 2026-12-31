@@ -38,7 +38,11 @@ pub fn run(root: Root, last: usize, logs: bool) -> i32 {
     } else if records.is_empty() {
         println!("no runs recorded yet");
     } else {
-        print!("{}", render_table(&records));
+        let theme = crate::ui::Theme {
+            color: ctx.flags.color,
+            unicode: ctx.flags.unicode,
+        };
+        print!("{}", render_table_themed(&records, &theme));
         let _ = std::io::stdout().flush();
     }
 
@@ -50,16 +54,39 @@ pub fn run(root: Root, last: usize, logs: bool) -> i32 {
 }
 
 pub fn render_table(records: &[state::HistoryRecord]) -> String {
-    let mut out = String::from("  when                  preset      mode          freed\n");
+    render_table_themed(
+        records,
+        &crate::ui::Theme {
+            color: false,
+            unicode: false,
+        },
+    )
+}
+
+pub fn render_table_themed(records: &[state::HistoryRecord], theme: &crate::ui::Theme) -> String {
+    let pal = crate::ui::theme::Palette::new(theme.color, theme.unicode);
+    let divider = crate::ui::art::hairline(58, theme.unicode);
+    let mut out = format!(
+        "  {:<20} {:<11} {:<13} {}\n  {}\n",
+        "when",
+        "preset",
+        "mode",
+        "freed",
+        pal.ansi(crate::ui::theme::INK_DIM, &divider)
+    );
     for record in records {
         out.push_str(&format!(
             "  {:20} {:11} {:13} {}\n",
             record.ts,
             record.preset,
             record.mode,
-            format_bytes(record.freed_total)
+            pal.ansi(crate::ui::theme::SAFE, &format_bytes(record.freed_total))
         ));
     }
+    out.push_str(&format!(
+        "  {}\n",
+        pal.ansi(crate::ui::theme::INK_DIM, &divider)
+    ));
     out
 }
 

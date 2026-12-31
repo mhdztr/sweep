@@ -124,6 +124,20 @@ pub fn render_top_table(result: &TopScanResult, home: &Path, theme: &Theme) -> S
         .collect();
     let size_width = formatted_sizes.iter().map(String::len).max().unwrap_or(0);
 
+    let max_bytes = result
+        .entries
+        .first()
+        .map(|entry| entry.bytes)
+        .unwrap_or(1)
+        .max(1);
+    let bar_cells = 18usize;
+    let pal = crate::ui::theme::Palette::new(theme.color, theme.unicode);
+    let divider = crate::ui::art::hairline(68, theme.unicode);
+    out.push_str(&format!(
+        "  {}\n",
+        pal.ansi(crate::ui::theme::INK_DIM, &divider)
+    ));
+
     for (idx, (entry, size_text)) in result
         .entries
         .iter()
@@ -133,8 +147,26 @@ pub fn render_top_table(result: &TopScanResult, home: &Path, theme: &Theme) -> S
         let shown = sanitize(&display_path(home, &entry.path), theme.unicode);
         let rank = format!("{:>width$}.", idx + 1, width = rank_width);
         let padded_size = format!("{size_text:>size_width$}");
-        out.push_str(&format!("  {rank} {padded_size}  {shown}\n"));
+        let bar = crate::ui::art::weight_bar(entry.bytes, max_bytes, bar_cells, theme.unicode);
+        out.push_str(&format!(
+            "  {} {}  {}  {}\n",
+            pal.ansi(crate::ui::theme::INK_MUTED, &rank),
+            pal.ansi(crate::ui::theme::INK_BRIGHT, &padded_size),
+            pal.ansi(
+                if idx == 0 {
+                    crate::ui::theme::INK_BRIGHT
+                } else {
+                    crate::ui::theme::INK_MUTED
+                },
+                &bar,
+            ),
+            shown
+        ));
     }
+    out.push_str(&format!(
+        "  {}\n",
+        pal.ansi(crate::ui::theme::INK_DIM, &divider)
+    ));
 
     let mount_label = if result.follow_mounts {
         "mounts followed"

@@ -35,7 +35,11 @@ pub fn run(root: Root) -> i32 {
             serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_string())
         );
     } else {
-        print!("{}", render(&report));
+        let theme = crate::ui::Theme {
+            color: ctx.flags.color,
+            unicode: ctx.flags.unicode,
+        };
+        print!("{}", render_themed(&report, &theme));
     }
     0
 }
@@ -104,4 +108,45 @@ pub fn render(report: &DoctorReport) -> String {
         report.rules,
         report.config,
     )
+}
+
+pub fn render_themed(report: &DoctorReport, theme: &crate::ui::Theme) -> String {
+    use crate::ui::theme::{self, Palette, sanitize};
+    let pal = Palette::new(theme.color, theme.unicode);
+    let divider = crate::ui::art::hairline(64, theme.unicode);
+    let rows = [
+        ("host", report.host.as_str()),
+        ("filesystem", report.filesystem.as_str()),
+        ("package", report.package.as_str()),
+        ("sudo", report.sudo.as_str()),
+        ("desktop", report.desktop.as_str()),
+        ("snapper", report.snapper.as_str()),
+        ("containers", report.containers.as_str()),
+        ("flatpak", report.flatpak.as_str()),
+        ("rules", report.rules.as_str()),
+        ("config", report.config.as_str()),
+    ];
+    let mut out = String::new();
+    out.push_str(&format!(
+        "\n  {}\n",
+        pal.ansi_bold(theme::INK_BRIGHT, "sweep doctor")
+    ));
+    out.push_str(&format!("  {}\n", pal.ansi(theme::INK_DIM, &divider)));
+    for (k, v) in rows {
+        let (pill, color) = if v.starts_with("unavailable") {
+            ("[OFF ]", theme::INK_MUTED)
+        } else if v.contains("could not") {
+            ("[WARN]", theme::CAUTION)
+        } else {
+            ("[OK  ]", theme::SAFE)
+        };
+        out.push_str(&format!(
+            "  {} {} {}\n",
+            pal.ansi(color, pill),
+            pal.ansi(theme::INK_MUTED, &format!("{k:<12}")),
+            sanitize(v, theme.unicode)
+        ));
+    }
+    out.push_str(&format!("  {}\n", pal.ansi(theme::INK_DIM, &divider)));
+    out
 }

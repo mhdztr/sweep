@@ -79,14 +79,29 @@ pub fn run(_root: Root, tier: Option<TierArg>, json: bool) -> i32 {
         return 0;
     }
 
-    // Plain-text output; sanitize detected state before writing it to the terminal.
-    println!("  id                  tier         sudo  default   state");
+    let pal = crate::ui::theme::Palette::new(theme.color, theme.unicode);
+    let divider = crate::ui::art::hairline(72, theme.unicode);
+    println!(
+        "  {}  {:<20} {:<10} {:<6} {:<9} state",
+        pal.ansi(crate::ui::theme::INK_MUTED, "t"),
+        "id",
+        "tier",
+        "sudo",
+        "default"
+    );
+    println!("  {}", pal.ansi(crate::ui::theme::INK_DIM, &divider));
     for (r, _, _, state) in &results {
         let tier_str = if r.report_only() {
             "report"
         } else {
             r.tier().as_str()
         };
+        let glyph = if r.report_only() {
+            "~"
+        } else {
+            r.tier().glyph()
+        };
+        let glyph_color = crate::ui::theme::Palette::tier_rgb(r.tier(), r.report_only());
         let sudo_str = if r.needs_sudo() { "yes" } else { "-" };
         let default_str = if r.report_only() {
             "-"
@@ -98,7 +113,8 @@ pub fn run(_root: Root, tier: Option<TierArg>, json: bool) -> i32 {
             }
         };
         println!(
-            "  {:<20} {:<12} {:<5} {:<9} {}",
+            "  {}  {:<20} {:<10} {:<6} {:<9} {}",
+            pal.ansi(glyph_color, glyph),
             r.id(),
             tier_str,
             sudo_str,
@@ -106,6 +122,7 @@ pub fn run(_root: Root, tier: Option<TierArg>, json: bool) -> i32 {
             crate::ui::render::sanitize(state, theme.unicode)
         );
     }
+    println!("  {}", pal.ansi(crate::ui::theme::INK_DIM, &divider));
     0
 }
 
