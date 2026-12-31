@@ -68,13 +68,17 @@ a `sweep-lib` ever becomes useful). Edition: latest stable Rust. MSRV: stable �
 │   │                        #   delete, protected-entry filters (shared with walker)
 │   ├── ui/
 │   │   ├── mod.rs           # Theme (tier→color), NO_COLOR/unicode gates, header box
-│   │   ├── checklist.rs     # hand-rolled (D14): Selection core + event loop + apply_key
-│   │   ├── render.rs        # pure checklist frame renderer (no I/O; D15)
-│   │   ├── tty.rs           # hand-rolled raw mode on libc/termios, keys, signals (D15)
-│   │   ├── table.rs         # hand-rolled ANSI-aware table renderer, size formatting
-│   │   ├── progress.rs      # indicatif: scan spinner-phase, clean per-rule bars
-│   │   ├── confirm.rs       # summary card, per-rule y/N, PURGE typed gate, abort copy
-│   │   ├── summary.rs       # final card: freed/skipped/errors/log path
+│   │   ├── theme.rs         # Monochrome-Signal palette, Unicode/ASCII symbols & borders (D18)
+│   │   ├── art.rs           # wordmark, broom keyframes, segmented disk bar, weight bars
+│   │   ├── motion.rs        # deterministic ASCII broom physics, dust particles, tweens
+│   │   ├── signal.rs        # minimal SIGINT flag/RAII guard for mutating executions
+│   │   ├── tui/             # Ratatui 4-tab TUI: mod, app, view, events, modals, widgets
+│   │   ├── checklist.rs     # renderer-agnostic Selection core shared by TUI & tests
+│   │   ├── render.rs        # pure dynamic-text sanitizer (`sanitize`) & legacy frame helpers
+│   │   ├── table.rs         # hairline ANSI-aware table renderer, inline weight bars
+│   │   ├── progress.rs      # indicatif: animated 1-line mini-broom scan/clean spinner
+│   │   ├── confirm.rs       # pure P1–P6 render helpers & Crossterm prompt fallbacks
+│   │   ├── summary.rs       # framed monochrome+signal scrollback cleanup receipt
 │   │   └── format.rs        # human bytes (KiB→GiB), durations, counts, age strings
 │   ├── system/
 │   │   ├── mod.rs           # SystemCtx { distro, family, pkgman, init, fstype,

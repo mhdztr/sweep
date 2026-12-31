@@ -187,6 +187,34 @@ gates.
 *Consequences:* update SAFETY §2, CLI-UX §2.2, CONFIG §9, and the M3 roadmap;
 selection cycles re-apply the destination preset's configured defaults.
 
+**D18: Tactile animated Ratatui TUI (supersedes D14/D15).**
+*Context:* the inline hand-rolled checklist (`ui/tty.rs` + `ui/render.rs`) was
+functional but flat and lacked mouse support, live inspection, modal polish,
+and motion feedback.
+*Decision:* adopt `ratatui` `0.30` + `crossterm` `0.29` with `tui-big-text`,
+`tui-piechart` (no default theme dep), and `tui-bar-graph` for a fullscreen
+4-tab interactive workspace (`Clean`, `Map`, `History`, `Doctor`) with:
+- **Monochrome-First + Surgical Signal Color** (`src/ui/theme.rs`): crisp
+  grayscale ink for chrome/logo/broom/paths/borders, reserving sage (`+`/done),
+  amber (`!`/guard/P2/P6), coral (`#`/locked/P3/P5/errors), and ice-blue (`~`)
+  for safety/status signals only. Pure 7-bit ASCII borders (`+`, `-`, `|`, `=`)
+  and symbols under `--no-unicode`; zero SGR under `--no-color`.
+- **Deterministic ASCII motion engine** (`src/ui/motion.rs` + `src/ui/art.rs`):
+  4-pose swinging broom, dust-particle physics, clutter-pile clearing, victory
+  sparkles, header mini-broom swish, odometer byte tweens, row toggle ripples,
+  and mistype modal shake — all pure `dt: f32`-driven and disabled cleanly via
+  `SWEEP_REDUCE_MOTION=1`.
+- **Native Ratatui P1–P6 modals** (`src/ui/tui/modals.rs`): interactive
+  `[P][U][R][G][E]` / `volumes` letter-slot boxes and clean `TuiTerminal::suspend()`
+  handoff around `P4` `sudo`/`pkexec` prompts.
+- Retire `inquire` and delete `src/ui/tty.rs`, extracting minimal SIGINT handling
+  into `src/ui/signal.rs`.
+*Rejected:* keeping the ~990-line `unsafe` termios loop; pulling `tachyonfx`
+(unknown MSRV / extra dep tree).
+*Consequences:* mouse click/scroll, `/` live filter, and interactive `Map`
+explorer ship in the TUI; `TestBackend` tests (`tests/tui_render.rs`) verify
+animations, ASCII/no-color/D16 invariants, and all modal gates headlessly.
+
 ## 3. Conventions
 
 ### Code
@@ -291,6 +319,7 @@ acceptance gate; verify checksums + provenance before publishing; update AUR
 | 2026-10-23 | R13 | M2 task 2 slice 3: `Commands::Clean` is wired to the real flow. New `src/cli/clean.rs` runs `Ctx::build` -> no-TTY preflight -> `--json` refusal -> `--no-prompt` refusal -> `--only`/`--exclude` registry validation -> scan (M1 spinner) -> filter -> `Selection::new` -> `run_interactive`. Accepted non-empty prints a pure-ASCII preview (`selection_preview(items, theme) -> String`: header + `  - <id>  <bytes>  [sudo]` lines) and exits 0; empty accept prints `nothing selected, exiting` (exit 0); abort prints `aborted, nothing was deleted` (exit 2); no TTY exits 1 with the CLI-UX §5 copy. No-TTY is checked before the `--json` refusal (pinned by `clean_json_without_tty_is_refused`). Filtering uses option (A): `retain` before `Selection::new`, `exclude` wins over `only`, unknown ids fail fast with `error: unknown rule '<id>'` (exit 1). `--no-prompt` is hard-refused because the scripted flow + `exec/` do not exist; `--dry-run`/`--trash`/`--yes` are accepted but inert. Deliberately zero mutations and NO lock: the accepted selection is not a `Plan`, and the `TODO(M2, ROADMAP.md:138)` at the accept branch marks the future `ui/confirm.rs` P1 summary. No new dependencies; `Cargo.toml` untouched. Tests: `src/cli/clean.rs` unit tests (filter precedence, unknown ids, copy ASCII); `tests/clean_wiring.rs` (preview ids/bytes/sudo marker + ASCII assertion, empty-selection copy); `tests/clean_mutation_free.rs` (scripted abort and real-PTY `q` abort both leave the fixture manifest byte-identical and create no state dir); `tests/cli_smoke.rs` gains no-TTY and TTY-before-JSON tests (10 total). Docs synced: CLI-UX §1/§2.2, SAFETY §2 invariant 6, ARCHITECTURE §3, README status, ROADMAP M2 task note. |
 
 | 2026-11-03 | R14 | M2 safe execution slice: clean-only scans optionally capture eligible file/symlink candidates; plan construction no longer treats display samples as deletion targets; safe execution independently re-checks never-touch roots, protected tmp components, prefixes, symlinks, and special files; `--yes`/`--no-prompt` run the implemented safe rules without a TTY; dry-run remains mutation-free; real runs append history and audit logs; summary/progress output and delivery verification policy were updated. Destructive, sudo, trash, clean JSON, remaining safe rules, and history viewer remain deferred. |
+| 2026-12-31 | R15 | Monochrome-Signal animated Ratatui TUI overhaul (D18, supersedes D14/D15): added `ratatui` 0.30, `crossterm` 0.29, `tui-big-text`, `tui-piechart`, `tui-bar-graph`; retired `inquire` and `src/ui/tty.rs` (minimal `src/ui/signal.rs` extracted); added `src/ui/{theme,art,motion}.rs` and `src/ui/tui/{mod,app,view,events,modals,widgets}.rs` (live Broom Patrol scan, 4-tab workspace, `/` filter, mouse support, P1–P6 modals with `[P][U][R][G][E]` letter slots & shake, clutter-clearing execution stage, victory sparkle); redesigned static CLI views (`scan`, `top`, `doctor`, `history`, `rules list`) and 1-line broom spinner; added `tests/tui_render.rs`, updated PTY & golden snapshots. |
 
 ## 8. Open questions
 

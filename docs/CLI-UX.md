@@ -50,6 +50,22 @@ tokens. Every string here is what ships (golden snapshots enforce it).
 > matches (`did you mean '<id>'?`). `sweep top`, `sweep history`, `sweep doctor`,
 > and `sweep config init|path|edit` are implemented.
 
+> **Animated Ratatui TUI (D18):** interactive `sweep clean` opens a fullscreen
+> 4-tab Ratatui workspace (`[1] Clean`, `[2] Map`, `[3] History`, `[4] Doctor`)
+> using a **Monochrome-First + Surgical Signal Color** palette, animated ASCII
+> broom & dust-particle physics (scanning patrol, clutter-clearing sweep,
+> victory sparkle, header swish, odometer byte counter, row toggle ripples),
+> live `/` filtering, mouse click/scroll support, `tui-big-text`, Braille donut
+> (`tui-piechart`), monochrome history trend graph (`tui-bar-graph`), and
+> centered `P1`–`P6` confirmation modals (with `[P][U][R][G][E]` / `volumes`
+> letter-slot boxes and mistype shake feedback). Set `SWEEP_REDUCE_MOTION=1` to
+> freeze animations. Under `--no-unicode`, every TUI screen, modal, and static
+> view emits strictly 7-bit ASCII (`+-+|`, `=`, `#=-.`). Static CLI commands
+> (`scan`, `top`, `doctor`, `history`, `rules list`) use matching hairline
+> tables, inline weight bars, status pills (`[OK  ]`/`[WARN]`/`[OFF ]`), and a
+> 1-line animated mini-broom scanner on stderr; `--json`, `--quiet`, and
+> scripted `--yes`/`--no-prompt` behavior are unchanged.
+
 Hidden internal: `internal-system-pass <PLAN_PATH>` (documented in SAFETY §7).
 
 ---

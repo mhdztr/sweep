@@ -373,12 +373,13 @@ coherent). M1.5 is infrastructure-only and must not touch `sweep` behavior.
 
 ## Parking lot (explicitly deferred past 0.1)
 
-Fullscreen ncdu-style browser · `/` filter in checklist · plugin binaries/WASM ·
-i18n · Nix flake / Homebrew · `sweep watch` · apt `autoremove`-equivalent orphan
-rule · persistent size cache between runs · `--json` streaming events · shell
-prompt segment helper · **Flatpak packaging** (D11: sandbox has a private `/tmp`,
-no sudo, no pacman/systemd, revisit post-1.0 only) · crates.io publishing ·
-`.deb`/`.rpm` via `nfpm`.
+Plugin binaries/WASM · i18n · Nix flake / Homebrew · `sweep watch` · apt
+`autoremove`-equivalent orphan rule · persistent size cache between runs ·
+`--json` streaming events · shell prompt segment helper · **Flatpak packaging**
+(D11: sandbox has a private `/tmp`, no sudo, no pacman/systemd, revisit post-1.0
+only) · crates.io publishing · `.deb`/`.rpm` via `nfpm`.
+*(Moved out of parking lot by D18: `/` checklist filter and interactive `Map`
+disk explorer now ship in the Ratatui `sweep clean` TUI.)*
 
 ---
 
