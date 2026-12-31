@@ -114,11 +114,14 @@ SWEEP_REDUCE_MOTION=1 sweep clean        # freeze animations and snap counters i
 
 ## Install
 
-### Arch Linux (AUR)
+### pip / pipx / uv (Recommended)
+
+Install the prebuilt native Rust `sweep` binary from PyPI (`sweep-linux`):
 
 ```sh
-yay -S sweep-bin   # prebuilt static musl binary (recommended)
-yay -S sweep       # build from source
+pip install sweep-linux          # or: pipx install sweep-linux
+uv tool install sweep-linux      # installs the `sweep` command
+uvx --from sweep-linux sweep     # run without installing
 ```
 
 ### Prebuilt Binaries (GitHub Releases)
@@ -131,16 +134,6 @@ gh attestation verify sweep-v0.2.1-x86_64-unknown-linux-musl.tar.gz -R mhdztr/sw
 ```
 
 Extract and place `sweep` on your `PATH`. Release archives also include shell completions (`bash`, `zsh`, `fish`), `man sweep`, and disabled-by-default systemd report units.
-
-### Python (`pip` / `pipx` / `uv`)
-
-The PyPI package is named `sweep-linux` and ships the native Rust `sweep` binary directly via `maturin` (`bindings = "bin"`):
-
-```sh
-pip install sweep-linux          # or: pipx install sweep-linux
-uv tool install sweep-linux      # installs the `sweep` command
-uvx --from sweep-linux sweep     # run without installing
-```
 
 ### From Source (Cargo)
 
@@ -248,7 +241,7 @@ Release archives ship `sweep.service` and `sweep.timer` (report-only `sweep scan
 | [docs/CONFIG.md](docs/CONFIG.md) | Configuration keys, presets, and `[[custom]]` rules |
 | [docs/JSON-SCHEMAS.md](docs/JSON-SCHEMAS.md) | Versioned JSON output schemas |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module layout and internal design |
-| [docs/CI-CD.md](docs/CI-CD.md) | Security checks, release matrix, and AUR packaging |
+| [docs/CI-CD.md](docs/CI-CD.md) | Security checks, release matrix, and PyPI packaging |
 | [ROADMAP.md](ROADMAP.md) | Milestones and status |
 
 ---
