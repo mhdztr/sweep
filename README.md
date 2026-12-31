@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/logo.png" alt="sweep — ASCII broom logo and wordmark" width="760" />
+<img src="https://raw.githubusercontent.com/mhdztr/sweep/main/docs/assets/logo.png" alt="sweep — ASCII broom logo and wordmark" width="760" />
 
 <br />
 
@@ -12,13 +12,14 @@ Monochrome-first Ratatui TUI with an animated ASCII broom, explicit confirmation
 
 [![CI](https://github.com/mhdztr/sweep/actions/workflows/ci.yml/badge.svg)](https://github.com/mhdztr/sweep/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mhdztr/sweep?display_name=tag)](https://github.com/mhdztr/sweep/releases/latest)
+[![PyPI](https://img.shields.io/pypi/v/sweep-linux)](https://pypi.org/project/sweep-linux/)
 [![License: MIT](https://img.shields.io/github/license/mhdztr/sweep)](LICENSE)
 ![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-3a3d4a?logo=rust&logoColor=white)
 ![Linux](https://img.shields.io/badge/platform-linux-3a3d4a?logo=linux&logoColor=white)
 
 <br />
 
-<img src="docs/assets/screenshot-workspace.png" alt="sweep interactive workspace screenshot" width="880" />
+<img src="https://raw.githubusercontent.com/mhdztr/sweep/main/docs/assets/screenshot-workspace.png" alt="sweep interactive workspace screenshot" width="880" />
 
 </div>
 
@@ -42,12 +43,12 @@ Disk cleaners usually fall into two camps: cryptic one-liners that delete too mu
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/assets/screenshot-broom.png" alt="sweep animated ASCII broom sweeping clutter" width="100%" />
+      <img src="https://raw.githubusercontent.com/mhdztr/sweep/main/docs/assets/screenshot-broom.png" alt="sweep animated ASCII broom sweeping clutter" width="100%" />
       <br />
       <sub><strong>Live Sweep Stage</strong> — animated ASCII broom clearing clutter with real-time progress and per-rule status.</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/assets/screenshot-purge.png" alt="sweep destructive PURGE confirmation modal" width="100%" />
+      <img src="https://raw.githubusercontent.com/mhdztr/sweep/main/docs/assets/screenshot-purge.png" alt="sweep destructive PURGE confirmation modal" width="100%" />
       <br />
       <sub><strong>Destructive Gate (P3)</strong> — double-bordered coral modal with letter-slot matching and mistype shake. <code>Esc</code> returns to the list.</sub>
     </td>
@@ -131,6 +132,16 @@ gh attestation verify sweep-v0.2.0-x86_64-unknown-linux-musl.tar.gz -R mhdztr/sw
 
 Extract and place `sweep` on your `PATH`. Release archives also include shell completions (`bash`, `zsh`, `fish`), `man sweep`, and disabled-by-default systemd report units.
 
+### Python (`pip` / `pipx` / `uv`)
+
+The PyPI package is named `sweep-linux` and ships the native Rust `sweep` binary directly via `maturin` (`bindings = "bin"`):
+
+```sh
+pip install sweep-linux          # or: pipx install sweep-linux
+uv tool install sweep-linux      # installs the `sweep` command
+uvx --from sweep-linux sweep     # run without installing
+```
+
 ### From Source (Cargo)
 
 Requires Rust **1.88+**:
@@ -138,8 +149,6 @@ Requires Rust **1.88+**:
 ```sh
 cargo install --path . --locked
 ```
-
-*(PyPI / `pip` packaging is planned for an upcoming release.)*
 
 ---
 

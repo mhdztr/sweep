@@ -396,11 +396,31 @@ CI until the manifest exists.
 crates.io is not a distribution strategy for a root-capable cleaner and adds
 release surface; revisit only on demand.
 
-### 7.5 Other channels: post-1.0
+### 7.5 PyPI (`sweep-linux`) via `maturin`
+
+- Package name on PyPI: **`sweep-linux`** (`sweep` and `sweep-cli` were already
+  claimed on PyPI); installs the native Rust **`sweep`** binary via
+  `pyproject.toml` (`bindings = "bin"`, `locked = true`, `strip = false`,
+  `dynamic = ["version"]` sourced from `Cargo.toml`).
+- `.github/workflows/release.yml` runs `build-wheels` on both tag pushes and
+  `workflow_dispatch` dry runs (`x86_64` `manylinux` + `sdist`, `x86_64`
+  `musllinux_1_2`, and `aarch64` `manylinux`) and smoke-tests native wheels.
+- On real `v*` tag pushes (non-fork), the `pypi` job publishes via OIDC
+  **Trusted Publishing** (`pypa/gh-action-pypi-publish`, `permissions:
+  id-token: write`, zero static API tokens).
+- One-time PyPI Trusted Publisher settings (`pypi.org` -> Publishing -> Pending
+  publisher):
+  - Project name: `sweep-linux`
+  - Owner: `mhdztr`
+  - Repository: `sweep`
+  - Workflow name: `release.yml`
+  - Environment name: `pypi`
+
+### 7.6 Other channels: post-1.0
 
 `.deb`/`.rpm` via `nfpm`, and nothing else. AppImage adds nothing for a CLI.
 
-### 7.6 Planned packaging layout
+### 7.7 Planned packaging layout
 
 ```
 packaging/
