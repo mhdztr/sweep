@@ -5,6 +5,7 @@ pub mod art;
 pub mod checklist;
 pub mod confirm;
 pub mod format;
+pub mod motion;
 pub mod progress;
 pub mod render;
 pub mod summary;
