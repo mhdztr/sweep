@@ -157,6 +157,24 @@ pub struct RunReport {
     pub sudo_pass: SudoPassReport,
 }
 
+/// Streaming lifecycle events sent to the live animated TUI execution stage.
+#[derive(Debug, Clone)]
+pub enum ExecEvent {
+    RuleStarted {
+        id: &'static str,
+    },
+    RuleDone {
+        id: &'static str,
+        freed: u64,
+        skipped: bool,
+        errors: usize,
+        detail: String,
+    },
+    SudoPassStarting,
+    SudoPassDone,
+    Finished,
+}
+
 pub mod del;
 pub mod sudo;
 pub mod sudo_plan;
@@ -393,6 +411,24 @@ fn rfc3339_z(secs: u64) -> String {
 }
 
 pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
+    execute_with_events(ctx, plan, None, false, true)
+}
+
+/// Execute `plan` while optionally streaming [`ExecEvent`]s to a live TUI.
+/// When `run_sudo` is `false`, sudo items are skipped cleanly (used after a P4 decline
+/// or when the caller runs the system pass separately after suspending the TUI).
+pub fn execute_with_events(
+    ctx: &Ctx,
+    plan: &Plan,
+    events: Option<std::sync::mpsc::Sender<ExecEvent>>,
+    suppress_stdout_summary: bool,
+    run_sudo: bool,
+) -> Result<RunReport, ExecError> {
+    let emit = |ev: ExecEvent| {
+        if let Some(tx) = &events {
+            let _ = tx.send(ev);
+        }
+    };
     plan.validate()?;
     let start = std::time::Instant::now();
     let lock_guard = if !plan.dry_run {
@@ -411,7 +447,8 @@ pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
         Some(crate::ui::tty::arm().map_err(ExecError::Io)?)
     };
 
-    let progress = RuleProgress::new(plan.selected.len(), !ctx.flags.quiet && !ctx.flags.json);
+    let show_progress = !suppress_stdout_summary && !ctx.flags.quiet && !ctx.flags.json;
+    let progress = RuleProgress::new(plan.selected.len(), show_progress);
     progress.start();
 
     let mut items: Vec<ItemReport> = Vec::new();
@@ -431,16 +468,35 @@ pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
             break;
         }
         progress.start_rule(item.id);
+        emit(ExecEvent::RuleStarted { id: item.id });
         if item.needs_sudo {
+            if !run_sudo {
+                emit(ExecEvent::RuleDone {
+                    id: item.id,
+                    freed: 0,
+                    skipped: true,
+                    errors: 0,
+                    detail: "pending system pass".to_string(),
+                });
+            }
             progress.finish_rule();
             continue;
         }
         if item.id == "journal-user" {
             if plan.dry_run {
-                eprintln!(
-                    "dry-run: journal-user\n  argv: journalctl --user --vacuum-size={}",
-                    ctx.config.rules.journal_user.max_size
-                );
+                if !suppress_stdout_summary {
+                    eprintln!(
+                        "dry-run: journal-user\n  argv: journalctl --user --vacuum-size={}",
+                        ctx.config.rules.journal_user.max_size
+                    );
+                }
+                emit(ExecEvent::RuleDone {
+                    id: item.id,
+                    freed: 0,
+                    skipped: true,
+                    errors: 0,
+                    detail: "dry-run".to_string(),
+                });
                 items.push(ItemReport {
                     id: item.id,
                     freed: 0,
@@ -453,34 +509,54 @@ pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
                 let report = run_user_journal(ctx, item);
                 has_error |= !report.errors.is_empty();
                 freed_total += report.freed;
+                emit(ExecEvent::RuleDone {
+                    id: item.id,
+                    freed: report.freed,
+                    skipped: !report.skipped.is_empty(),
+                    errors: report.errors.len(),
+                    detail: report
+                        .errors
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "done".to_string()),
+                });
                 items.push(report);
             }
             progress.finish_rule();
             continue;
         }
         if plan.dry_run {
-            eprintln!("dry-run: {}", item.id);
-            print_command_action(&item.action);
-            if item.action.as_paths().is_some() {
-                eprintln!("  {} paths", item.paths.len());
-                for p in item.paths.iter().take(20) {
-                    eprintln!("  sample: {}", p.display());
-                }
-                if !item.paths.is_empty() {
-                    let mut argv_parts = if plan.trash {
-                        vec!["trash".to_string()]
-                    } else {
-                        vec!["rm".to_string(), "-rf".to_string()]
-                    };
-                    for p in item.paths.iter().take(3) {
-                        argv_parts.push(p.display().to_string());
+            if !suppress_stdout_summary {
+                eprintln!("dry-run: {}", item.id);
+                print_command_action(&item.action);
+                if item.action.as_paths().is_some() {
+                    eprintln!("  {} paths", item.paths.len());
+                    for p in item.paths.iter().take(20) {
+                        eprintln!("  sample: {}", p.display());
                     }
-                    if item.paths.len() > 3 {
-                        argv_parts.push(format!("... (+{} more)", item.paths.len() - 3));
+                    if !item.paths.is_empty() {
+                        let mut argv_parts = if plan.trash {
+                            vec!["trash".to_string()]
+                        } else {
+                            vec!["rm".to_string(), "-rf".to_string()]
+                        };
+                        for p in item.paths.iter().take(3) {
+                            argv_parts.push(p.display().to_string());
+                        }
+                        if item.paths.len() > 3 {
+                            argv_parts.push(format!("... (+{} more)", item.paths.len() - 3));
+                        }
+                        eprintln!("  argv: {}", argv_parts.join(" "));
                     }
-                    eprintln!("  argv: {}", argv_parts.join(" "));
                 }
             }
+            emit(ExecEvent::RuleDone {
+                id: item.id,
+                freed: 0,
+                skipped: true,
+                errors: 0,
+                detail: format!("dry-run ({} paths)", item.paths.len()),
+            });
             items.push(ItemReport {
                 id: item.id,
                 freed: 0,
@@ -503,17 +579,40 @@ pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
                     has_error = true;
                 }
                 freed_total += r.freed;
+                emit(ExecEvent::RuleDone {
+                    id: item.id,
+                    freed: r.freed,
+                    skipped: !r.skipped.is_empty() && r.removed == 0 && r.staged == 0,
+                    errors: r.errors.len(),
+                    detail: if !r.errors.is_empty() {
+                        r.errors[0].clone()
+                    } else if r.staged > 0 {
+                        format!("{} staged", r.staged)
+                    } else if r.removed > 0 {
+                        format!("{} removed", r.removed)
+                    } else {
+                        "nothing to remove".to_string()
+                    },
+                });
                 items.push(r);
             }
             Err(e) => {
                 has_error = true;
+                let msg = e.to_string();
+                emit(ExecEvent::RuleDone {
+                    id: item.id,
+                    freed: 0,
+                    skipped: false,
+                    errors: 1,
+                    detail: msg.clone(),
+                });
                 items.push(ItemReport {
                     id: item.id,
                     freed: 0,
                     removed: 0,
                     staged: 0,
                     skipped: vec![],
-                    errors: vec![e.to_string()],
+                    errors: vec![msg],
                 });
             }
         }
@@ -526,7 +625,8 @@ pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
     }
     progress.finish();
 
-    if !plan.dry_run && !aborted && plan.selected.iter().any(|item| item.needs_sudo) {
+    if run_sudo && !plan.dry_run && !aborted && plan.selected.iter().any(|item| item.needs_sudo) {
+        emit(ExecEvent::SudoPassStarting);
         sudo_pass = sudo::run_system_pass(ctx, plan);
         for report in &sudo_pass.items {
             if !report.errors.is_empty() {
@@ -535,10 +635,11 @@ pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
             freed_total = freed_total.saturating_add(report.freed);
         }
         items.extend(sudo_pass.items.clone());
+        emit(ExecEvent::SudoPassDone);
     }
 
     aborted |= !plan.dry_run && crate::ui::tty::interrupted();
-    if aborted {
+    if aborted && !suppress_stdout_summary {
         eprintln!("execution interrupted; remaining rules skipped");
     }
     let exit_hint = if aborted {
@@ -598,8 +699,13 @@ pub fn execute(ctx: &Ctx, plan: &Plan) -> Result<RunReport, ExecError> {
         exit_hint,
         sudo_pass,
     };
-    if !ctx.flags.json {
-        summary::print_summary(&report);
+    emit(ExecEvent::Finished);
+    if !ctx.flags.json && !suppress_stdout_summary {
+        let theme = crate::ui::Theme {
+            color: ctx.flags.color,
+            unicode: ctx.flags.unicode,
+        };
+        summary::print_summary_themed(&report, &theme);
     }
     Ok(report)
 }

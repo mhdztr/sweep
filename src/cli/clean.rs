@@ -199,12 +199,20 @@ pub fn run(root: Root, only: &[String], exclude: &[String], no_prompt: bool) -> 
             println!("{EMPTY_SELECTION_COPY}");
             0
         }
-        Ok(crate::ui::tui::CleanSessionOutcome::Confirmed {
-            out,
-            items,
-            gate_ack,
-            sudo_approved: _,
-        }) => execute_selected(&ctx, &out.results, &items, gate_ack),
+        Ok(crate::ui::tui::CleanSessionOutcome::Executed(report)) => {
+            if !ctx.flags.json {
+                crate::ui::summary::print_summary_themed(&report, &theme);
+            }
+            report.exit_hint as i32
+        }
+        Ok(crate::ui::tui::CleanSessionOutcome::Error(msg)) => {
+            eprintln!("error: {msg}");
+            if msg.contains("another sweep is running") || msg.contains("lock") {
+                1
+            } else {
+                3
+            }
+        }
     }
 }
 

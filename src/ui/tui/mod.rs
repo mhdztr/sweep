@@ -10,15 +10,17 @@ pub mod view;
 pub mod widgets;
 
 use crate::ctx::Ctx;
-use crate::exec::GateAck;
+use crate::exec::{self, ExecEvent, GateAck, Plan, RunReport};
 use crate::scan::top::{self, TopMode, TopOptions};
 use crate::scan::{self, ScanEvent, ScanOutput};
 use crate::state;
 use crate::ui::Theme;
 use crate::ui::checklist::{Selected, Selection};
 use crate::ui::confirm::{ConfirmItem, GuardConfirmItem, RuleConfirmItem};
-use crate::ui::motion;
-use crate::ui::tui::app::{App, HostInfo, TuiExit};
+use crate::ui::motion::{self, AnimatedValue, BroomMode};
+use crate::ui::tui::app::{
+    App, AppPhase, ExecProgress, ExecRowState, ExecRowStatus, HostInfo, TuiExit,
+};
 use crate::ui::tui::events::EventEffect;
 use crate::ui::tui::modals::{ActiveModal, ModalDecision, ModalKind, TypedGate};
 use crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event};
@@ -208,12 +210,8 @@ fn load_disk_map(app: &mut App, ctx: &Ctx) {
 pub enum CleanSessionOutcome {
     EmptySelection,
     Aborted,
-    Confirmed {
-        out: ScanOutput,
-        items: Vec<Selected>,
-        gate_ack: BTreeMap<String, GateAck>,
-        sudo_approved: bool,
-    },
+    Executed(RunReport),
+    Error(String),
 }
 
 /// Interactive `sweep clean` flow: live animated Broom Patrol scan -> 4-tab workspace
@@ -264,28 +262,200 @@ pub fn run_clean_with_gates(
         TuiExit::Proceed(items) => items,
     };
 
-    let (gate_ack, sudo_approved) = match run_gate_modals(&mut term, &mut app, ctx, &items)? {
+    let (gate_ack, _) = match run_gate_modals(&mut term, &mut app, ctx, &items)? {
         Some(res) => res,
         None => {
             let _ = term.restore();
             return Ok(CleanSessionOutcome::Aborted);
         }
     };
-    let _ = term.restore();
-    let out = ScanOutput {
-        results: std::mem::take(&mut app.results),
-        totals: scan::Totals {
-            reclaimable_bytes: 0,
-            regular_bytes: 0,
-            scan_ms: app.scan_ms,
-        },
-    };
-    Ok(CleanSessionOutcome::Confirmed {
-        out,
-        items,
+
+    // Build validated plan and execute with live broom sweep animation.
+    let plan = Plan {
+        selected: crate::cli::clean::build_plan_items(&items, &app.results),
         gate_ack,
-        sudo_approved,
-    })
+        keep_days: Some(ctx.keep_days()),
+        dry_run: ctx.flags.dry_run,
+        trash: ctx.flags.trash,
+        schema: crate::SCHEMA_VERSION,
+    };
+
+    let has_sudo = !plan.dry_run && plan.selected.iter().any(|p| p.needs_sudo);
+    let run_sudo = if has_sudo {
+        let sudo_items: Vec<ConfirmItem> = items
+            .iter()
+            .filter(|i| i.needs_sudo)
+            .map(|i| ConfirmItem {
+                id: i.id,
+                bytes: i.bytes,
+                needs_sudo: true,
+                trash: ctx.flags.trash,
+            })
+            .collect();
+        run_single_modal(&mut term, &mut app, ModalKind::P4Sudo { items: sudo_items })?
+            == ModalDecision::Proceed
+    } else {
+        false
+    };
+
+    let report = run_exec_phase(&mut term, &mut app, ctx, plan, run_sudo)?;
+    let _ = term.restore();
+    match report {
+        Ok(r) => Ok(CleanSessionOutcome::Executed(r)),
+        Err(e) => Ok(CleanSessionOutcome::Error(e.to_string())),
+    }
+}
+
+fn run_exec_phase(
+    term: &mut TuiTerminal,
+    app: &mut App,
+    ctx: &Ctx,
+    plan: Plan,
+    run_sudo: bool,
+) -> io::Result<Result<RunReport, exec::ExecError>> {
+    app.phase = AppPhase::Executing;
+    app.broom.set_mode(BroomMode::Sweep);
+    app.freed_bytes_anim = AnimatedValue::new(0, app.reduce_motion);
+    app.exec_progress = ExecProgress {
+        rows: plan
+            .selected
+            .iter()
+            .map(|item| ExecRowStatus {
+                id: item.id,
+                state: ExecRowState::Queued,
+                freed: 0,
+                detail: if item.needs_sudo {
+                    "queued (sudo)".to_string()
+                } else {
+                    "queued".to_string()
+                },
+            })
+            .collect(),
+        done: 0,
+        total: plan.selected.len().max(1),
+        freed_total: 0,
+        throughput_samples: Vec::new(),
+        dry_run: plan.dry_run,
+        trash: plan.trash,
+        elapsed_secs: 0.0,
+        victory_remaining: if app.reduce_motion { 0.0 } else { 0.65 },
+    };
+
+    // If sudo pass is requested, run user pass inside TUI first, then suspend
+    // cleanly so the native OS password prompt never corrupts the alternate screen.
+    let deferred_sudo = run_sudo;
+    let user_run_sudo = false;
+
+    let (ev_tx, ev_rx) = mpsc::channel::<ExecEvent>();
+    let (res_tx, res_rx) = mpsc::channel::<Result<RunReport, exec::ExecError>>();
+    let ctx_bg = ctx.clone();
+    let plan_bg = plan.clone();
+    let mut exec_thread = Some(std::thread::spawn(move || {
+        let res = exec::execute_with_events(&ctx_bg, &plan_bg, Some(ev_tx), true, user_run_sudo);
+        let _ = res_tx.send(res);
+    }));
+
+    let mut last_tick = Instant::now();
+    let mut exec_result: Option<Result<RunReport, exec::ExecError>> = None;
+
+    loop {
+        while let Ok(ev) = ev_rx.try_recv() {
+            match ev {
+                ExecEvent::RuleStarted { id } => {
+                    if let Some(row) = app.exec_progress.rows.iter_mut().find(|r| r.id == id) {
+                        row.state = ExecRowState::Running;
+                        row.detail = "running...".to_string();
+                    }
+                }
+                ExecEvent::RuleDone {
+                    id,
+                    freed,
+                    skipped,
+                    errors,
+                    detail,
+                } => {
+                    if let Some(row) = app.exec_progress.rows.iter_mut().find(|r| r.id == id) {
+                        row.state = if errors > 0 {
+                            ExecRowState::Error
+                        } else if skipped {
+                            ExecRowState::Skipped
+                        } else {
+                            ExecRowState::Done
+                        };
+                        row.freed = freed;
+                        row.detail = detail;
+                    }
+                    app.exec_progress.done = app.exec_progress.done.saturating_add(1);
+                    app.exec_progress.freed_total =
+                        app.exec_progress.freed_total.saturating_add(freed);
+                    app.freed_bytes_anim
+                        .set_target(app.exec_progress.freed_total);
+                }
+                ExecEvent::SudoPassStarting | ExecEvent::SudoPassDone | ExecEvent::Finished => {}
+            }
+        }
+
+        if exec_result.is_none()
+            && let Ok(res) = res_rx.try_recv()
+        {
+            if let Some(handle) = exec_thread.take() {
+                let _ = handle.join();
+            }
+            exec_result = Some(res);
+
+            // Cleanly suspend TUI for the batched sudo pass if approved.
+            if deferred_sudo && let Some(Ok(mut report)) = exec_result.take() {
+                let _ = term.suspend();
+                let sudo_pass = exec::sudo::run_system_pass(ctx, &plan);
+                for sr in &sudo_pass.items {
+                    report.freed_total = report.freed_total.saturating_add(sr.freed);
+                    if !sr.errors.is_empty() {
+                        report.exit_hint = exec::ExitCode::ExecErr;
+                    }
+                    if let Some(row) = app.exec_progress.rows.iter_mut().find(|r| r.id == sr.id) {
+                        row.state = if !sr.errors.is_empty() {
+                            ExecRowState::Error
+                        } else if !sr.skipped.is_empty() && sr.removed == 0 {
+                            ExecRowState::Skipped
+                        } else {
+                            ExecRowState::Done
+                        };
+                        row.freed = sr.freed;
+                    }
+                }
+                report.items.extend(sudo_pass.items.clone());
+                report.sudo_pass = sudo_pass;
+                app.exec_progress.freed_total = report.freed_total;
+                app.freed_bytes_anim.set_target(report.freed_total);
+                exec_result = Some(Ok(report));
+                let _ = term.resume();
+            }
+
+            app.phase = AppPhase::Victory;
+            app.broom.set_mode(BroomMode::Victory);
+        }
+
+        let now = Instant::now();
+        let dt = now.duration_since(last_tick).as_secs_f32().min(0.1);
+        last_tick = now;
+        app.step(dt);
+        term.draw(app)?;
+
+        let timeout = TICK_INTERVAL.saturating_sub(last_tick.elapsed());
+        if event::poll(timeout)?
+            && let Event::Key(k) = event::read()?
+        {
+            let _ = events::handle_key(app, k);
+        }
+
+        if app.phase == AppPhase::Victory && app.exec_progress.victory_remaining <= 0.0 {
+            return Ok(exec_result.unwrap_or_else(|| {
+                Err(exec::ExecError::Other(
+                    "execution ended without report".into(),
+                ))
+            }));
+        }
+    }
 }
 
 fn run_scan_phase(
