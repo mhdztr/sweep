@@ -8,10 +8,10 @@ pub mod format;
 pub mod motion;
 pub mod progress;
 pub mod render;
+pub mod signal;
 pub mod summary;
 pub mod table;
 pub mod theme;
-pub mod tty;
 pub mod tui;
 
 use crate::ctx::Ctx;
@@ -155,7 +155,11 @@ pub fn render_header(ctx: &Ctx, reclaimable: u64, width: usize, theme: &Theme) -
 
     let c1w = display_width(&c1);
     let c2w = display_width(&c2);
-    let c3_with_bar = format!("{c3}  {bar_text}");
+    let c3_with_bar = if display_width(&c3) + 2 + 22 + 5 <= width {
+        format!("{c3}  {bar_text}")
+    } else {
+        c3.clone()
+    };
     let c3w = display_width(&c3_with_bar);
     let inner = (c1w + c2w + 5).max(c3w + 3);
     let gap = inner - c1w - c2w - 3; // ≥ 2 by construction

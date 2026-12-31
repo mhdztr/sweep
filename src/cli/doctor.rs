@@ -141,9 +141,10 @@ pub fn render_themed(report: &DoctorReport, theme: &crate::ui::Theme) -> String 
             ("[OK  ]", theme::SAFE)
         };
         out.push_str(&format!(
-            "  {} {} {}\n",
+            "  {} {} {}{}\n",
             pal.ansi(color, pill),
-            pal.ansi(theme::INK_MUTED, &format!("{k:<12}")),
+            pal.ansi(theme::INK_MUTED, &format!("{k}:")),
+            " ".repeat(12usize.saturating_sub(k.len() + 1)),
             sanitize(v, theme.unicode)
         ));
     }

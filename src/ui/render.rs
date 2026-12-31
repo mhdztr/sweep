@@ -3,8 +3,8 @@
 //!
 //! No I/O, no tty, no `Selection` mutation: the whole frame is one `String`, so
 //! every branch (tier groups, cursor marker, state notes, truncation, ASCII
-//! mode) is unit-testable without a terminal. The impure shell lives in
-//! `ui/checklist.rs::run_interactive`; raw mode/keys in `ui/tty.rs`.
+//! mode) is unit-testable without a terminal. The interactive TUI shell lives in
+//! `ui/tui/`.
 //!
 //! Three deliberate slice-2 choices (recorded in CONTEXT R10/R11, docs-synced):
 //! - the checklist draws a **compact two-line header**, not `render_header`'s

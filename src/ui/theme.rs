@@ -45,6 +45,30 @@ pub struct Palette {
     pub unicode: bool,
 }
 
+/// Pure 7-bit ASCII border set for `--no-unicode` mode.
+pub const ASCII_BORDER: border::Set<'static> = border::Set {
+    top_left: "+",
+    top_right: "+",
+    bottom_left: "+",
+    bottom_right: "+",
+    vertical_left: "|",
+    vertical_right: "|",
+    horizontal_top: "-",
+    horizontal_bottom: "-",
+};
+
+/// Heavy pure 7-bit ASCII border set for destructive `PURGE` / `volumes` modals.
+pub const ASCII_HEAVY_BORDER: border::Set<'static> = border::Set {
+    top_left: "+",
+    top_right: "+",
+    bottom_left: "+",
+    bottom_right: "+",
+    vertical_left: "|",
+    vertical_right: "|",
+    horizontal_top: "=",
+    horizontal_bottom: "=",
+};
+
 impl Palette {
     pub const fn new(color: bool, unicode: bool) -> Self {
         Self { color, unicode }
@@ -62,7 +86,7 @@ impl Palette {
         if self.unicode {
             border::ROUNDED
         } else {
-            border::PLAIN
+            ASCII_BORDER
         }
     }
 
@@ -70,7 +94,7 @@ impl Palette {
         if self.unicode {
             border::DOUBLE
         } else {
-            border::PLAIN
+            ASCII_HEAVY_BORDER
         }
     }
 

@@ -444,7 +444,7 @@ pub fn execute_with_events(
     let _signals = if plan.dry_run {
         None
     } else {
-        Some(crate::ui::tty::arm().map_err(ExecError::Io)?)
+        Some(crate::ui::signal::arm().map_err(ExecError::Io)?)
     };
 
     let show_progress = !suppress_stdout_summary && !ctx.flags.quiet && !ctx.flags.json;
@@ -462,7 +462,7 @@ pub fn execute_with_events(
     };
 
     for (index, item) in plan.selected.iter().enumerate() {
-        if !plan.dry_run && crate::ui::tty::interrupted() {
+        if !plan.dry_run && crate::ui::signal::interrupted() {
             aborted = true;
             record_unstarted(&plan.selected[index..], &mut items, &progress);
             break;
@@ -617,7 +617,7 @@ pub fn execute_with_events(
             }
         }
         progress.finish_rule();
-        if !plan.dry_run && crate::ui::tty::interrupted() {
+        if !plan.dry_run && crate::ui::signal::interrupted() {
             aborted = true;
             record_unstarted(&plan.selected[index + 1..], &mut items, &progress);
             break;
@@ -638,7 +638,7 @@ pub fn execute_with_events(
         emit(ExecEvent::SudoPassDone);
     }
 
-    aborted |= !plan.dry_run && crate::ui::tty::interrupted();
+    aborted |= !plan.dry_run && crate::ui::signal::interrupted();
     if aborted && !suppress_stdout_summary {
         eprintln!("execution interrupted; remaining rules skipped");
     }

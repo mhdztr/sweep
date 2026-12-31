@@ -4,10 +4,13 @@
 use crate::rules::{Tier, registry};
 use crate::ui::Theme;
 use crate::ui::format::format_bytes;
+use crate::ui::signal;
 use crate::ui::table::display_width;
-use crate::ui::tty::{self, Key};
+use crossterm::event::{self, Event, KeyCode, KeyModifiers};
+use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use std::collections::HashSet;
 use std::io::{self, IsTerminal, Write};
+use std::time::Duration;
 
 /// Exit code for abort (SAFETY §2).
 pub const ABORT_EXIT: i32 = 2;
@@ -288,19 +291,22 @@ pub fn confirm_rule_p2_list(
         return Err(io::Error::new(io::ErrorKind::NotConnected, NO_TTY_COPY));
     }
 
-    let _signals = tty::arm()?;
-    // SAFETY: isatty only inspects the stdout file descriptor.
-    let stdout_is_tty = unsafe { libc::isatty(libc::STDOUT_FILENO) } == 1;
-    let output = stdout_is_tty.then_some(libc::STDOUT_FILENO);
-    let _guard = tty::RawMode::enter(output)?;
+    let _signals = signal::arm()?;
+    let stdout_is_tty = io::stdout().is_terminal();
+    enable_raw_mode()?;
+    struct RawGuard;
+    impl Drop for RawGuard {
+        fn drop(&mut self) {
+            let _ = disable_raw_mode();
+        }
+    }
+    let _guard = RawGuard;
     let page_size = page_size.max(1);
     let page_count = entries.len().div_ceil(page_size);
     let mut page = 0;
-    let mut decoder = tty::decoder();
-    let mut buf = [0u8; tty::READ_BUF];
 
     loop {
-        if tty::interrupted() {
+        if signal::interrupted() {
             eprintln!("\n{ABORT_COPY}");
             return Ok(ConfirmOutcome::Abort);
         }
@@ -312,26 +318,22 @@ pub fn confirm_rule_p2_list(
         }
         io::stdout().flush()?;
 
-        match tty::read_key_event(&mut decoder, &mut buf)? {
-            tty::Input::Closed => {
+        if !event::poll(Duration::from_millis(100))? {
+            continue;
+        }
+        if let Event::Key(key) = event::read()? {
+            if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
                 eprintln!("{ABORT_COPY}");
                 return Ok(ConfirmOutcome::Abort);
             }
-            tty::Input::Idle => continue,
-            tty::Input::Key(Key::Yes) => return Ok(ConfirmOutcome::Proceed),
-            tty::Input::Key(Key::Down) => {
-                page = move_list_page(page, page_count, true);
-            }
-            tty::Input::Key(Key::Up) => {
-                page = move_list_page(page, page_count, false);
-            }
-            tty::Input::Key(Key::Enter | Key::Abort) => {
-                eprintln!("{ABORT_COPY}");
-                return Ok(ConfirmOutcome::Abort);
-            }
-            tty::Input::Key(_) => {
-                eprintln!("{ABORT_COPY}");
-                return Ok(ConfirmOutcome::Abort);
+            match key.code {
+                KeyCode::Char('y') | KeyCode::Char('Y') => return Ok(ConfirmOutcome::Proceed),
+                KeyCode::Down => page = move_list_page(page, page_count, true),
+                KeyCode::Up => page = move_list_page(page, page_count, false),
+                _ => {
+                    eprintln!("{ABORT_COPY}");
+                    return Ok(ConfirmOutcome::Abort);
+                }
             }
         }
     }
@@ -447,53 +449,39 @@ fn run_yes_no(prompt: &str) -> io::Result<ConfirmOutcome> {
         return Err(io::Error::new(io::ErrorKind::NotConnected, NO_TTY_COPY));
     }
 
-    // Install signal handlers for this prompt (restore on drop).
-    let _signals = tty::arm()?;
+    let _signals = signal::arm()?;
+    enable_raw_mode()?;
+    struct RawGuard;
+    impl Drop for RawGuard {
+        fn drop(&mut self) {
+            let _ = disable_raw_mode();
+        }
+    }
+    let _guard = RawGuard;
 
-    // Determine if stdout is a tty for raw mode/cursor handling
-    // SAFETY: isatty only inspects stdout's file descriptor.
-    let stdout_is_tty = unsafe { libc::isatty(libc::STDOUT_FILENO) } == 1;
-    let output = if stdout_is_tty {
-        Some(libc::STDOUT_FILENO)
-    } else {
-        None
-    };
-    let _guard = tty::RawMode::enter(output)?;
-
-    print!("{}", prompt);
+    print!("{prompt}");
     io::stdout().flush()?;
 
-    let mut decoder = tty::decoder();
-    let mut buf = [0u8; tty::READ_BUF];
     loop {
-        if tty::interrupted() {
+        if signal::interrupted() {
             eprintln!("\n{ABORT_COPY}");
             return Ok(ConfirmOutcome::Abort);
         }
-        match tty::read_key_event(&mut decoder, &mut buf)? {
-            tty::Input::Closed => {
+        if !event::poll(Duration::from_millis(100))? {
+            continue;
+        }
+        if let Event::Key(key) = event::read()? {
+            if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
                 eprintln!("{ABORT_COPY}");
                 return Ok(ConfirmOutcome::Abort);
             }
-            tty::Input::Idle => {
-                continue;
-            }
-            tty::Input::Key(key) => match key {
-                Key::Yes => return Ok(ConfirmOutcome::Proceed),
-                Key::Enter => {
-                    eprintln!("{ABORT_COPY}");
-                    return Ok(ConfirmOutcome::Abort);
-                }
-                Key::Abort => {
-                    eprintln!("{ABORT_COPY}");
-                    return Ok(ConfirmOutcome::Abort);
-                }
+            return match key.code {
+                KeyCode::Char('y') | KeyCode::Char('Y') => Ok(ConfirmOutcome::Proceed),
                 _ => {
-                    // Any other input aborts (including 'n', 'q' etc., and we must not proceed on partial)
                     eprintln!("{ABORT_COPY}");
-                    return Ok(ConfirmOutcome::Abort);
+                    Ok(ConfirmOutcome::Abort)
                 }
-            },
+            };
         }
     }
 }
