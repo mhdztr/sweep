@@ -62,7 +62,7 @@ jobs:
             git status --porcelain >&2
             exit 1
           fi
-          strays="$(git ls-files -- '*.cdx.json' '*.cdx.xml' 'dist/*.tar.gz' 'dist/*.sha256' 'release-dist' 'release-dist/*')"
+          strays="$(git ls-files -- '*.cdx.json' '*.cdx.xml' '*.whl' 'dist/*.tar.gz' 'dist/*.sha256' 'release-dist' 'release-dist/*' 'wheel-dist' 'wheel-dist/*')"
           if [ -n "$strays" ]; then
             echo "generated artifacts must not be committed:" >&2
             printf '%s\n' "$strays" >&2
@@ -319,3 +319,79 @@ jobs:
           src_sum="$(cut -d' ' -f1 "release-dist/sweep-v${ver}-src.tar.gz.sha256")"
           echo "sweep-bin sha256=${musl_sum}"
           echo "sweep src sha256=${src_sum}"
+
+  build-wheels:
+    needs: [preflight]
+    # Runs on both tag pushes and workflow_dispatch dry runs so wheels are
+    # verified before tagging.
+    if: always() && (needs.preflight.result == 'success' || github.event_name == 'workflow_dispatch')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64
+            manylinux: auto
+            sdist: true
+          - runner: ubuntu-24.04
+            target: x86_64
+            manylinux: musllinux_1_2
+            sdist: false
+          - runner: ubuntu-24.04-arm
+            target: aarch64
+            manylinux: auto
+            sdist: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build Python wheel (${{ matrix.target }} / ${{ matrix.manylinux }})
+        uses: PyO3/maturin-action@423a6347767a8b16e65c2a7a7042e4a921528da8 # v1
+        with:
+          target: ${{ matrix.target }}
+          args: --release --locked --out wheel-dist
+          manylinux: ${{ matrix.manylinux }}
+      - name: Build source distribution
+        if: matrix.sdist
+        uses: PyO3/maturin-action@423a6347767a8b16e65c2a7a7042e4a921528da8 # v1
+        with:
+          command: sdist
+          args: --out wheel-dist
+      - name: Smoke-test built wheel
+        if: matrix.manylinux == 'auto'
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/sweep-wheel-test
+          /tmp/sweep-wheel-test/bin/pip install --no-deps wheel-dist/*.whl
+          /tmp/sweep-wheel-test/bin/sweep --version
+          rm -rf /tmp/sweep-wheel-test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels-${{ matrix.target }}-${{ matrix.manylinux }}
+          path: wheel-dist/*
+          if-no-files-found: error
+
+  pypi:
+    # Publishes `sweep-linux` wheels + sdist via OIDC Trusted Publishing
+    # (no API token secret required; configured on pypi.org for workflow
+    # `release.yml`, environment `pypi`).
+    needs: [preflight, build-wheels, publish]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.repository.fork
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/sweep-linux
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheels-*
+          path: wheel-dist
+          merge-multiple: true
+      - name: Publish to PyPI via Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          packages-dir: wheel-dist/
+          skip-existing: true
