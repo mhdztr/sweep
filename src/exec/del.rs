@@ -4,9 +4,10 @@ use crate::ctx::Ctx;
 use crate::exec::{ExecError, ItemReport, PlanItem};
 use crate::rules::CleanAction;
 use crate::scan::walker::EntryKind;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 fn entry_kind(file_type: &std::fs::FileType) -> EntryKind {
@@ -32,20 +33,20 @@ fn is_protected_path(p: &Path, kind: EntryKind) -> bool {
         .any(|component| crate::rules::tmp::is_protected(component.as_os_str(), kind))
 }
 
-fn is_never_touch_home_path(ctx: &Ctx, p: &Path) -> bool {
-    p == ctx.home
-        || [
-            "Documents",
-            "Pictures",
-            "Videos",
-            "Music",
-            "Projects",
-            "Desktop",
-            "Downloads",
-        ]
-        .iter()
-        .map(|name| ctx.home.join(name))
-        .any(|root| p.starts_with(root))
+fn never_touch_home_roots(ctx: &Ctx) -> [PathBuf; 7] {
+    [
+        ctx.home.join("Documents"),
+        ctx.home.join("Pictures"),
+        ctx.home.join("Videos"),
+        ctx.home.join("Music"),
+        ctx.home.join("Projects"),
+        ctx.home.join("Desktop"),
+        ctx.home.join("Downloads"),
+    ]
+}
+
+fn is_never_touch_home_path(home: &Path, roots: &[PathBuf; 7], p: &Path) -> bool {
+    p == home || roots.iter().any(|root| p.starts_with(root))
 }
 
 fn has_parent_component(p: &Path) -> bool {
@@ -54,25 +55,37 @@ fn has_parent_component(p: &Path) -> bool {
 }
 
 fn has_symlink_ancestor(p: &Path) -> bool {
-    let components: Vec<Component<'_>> = p.components().collect();
-    let mut current = std::path::PathBuf::new();
-    for (index, component) in components.iter().enumerate() {
-        current.push(component.as_os_str());
-        if index + 1 == components.len() {
+    let mut cache = HashMap::new();
+    has_symlink_ancestor_cached(p, &mut cache)
+}
+
+fn has_symlink_ancestor_cached(p: &Path, cache: &mut HashMap<PathBuf, bool>) -> bool {
+    let mut current = PathBuf::new();
+    let mut components = p.components().peekable();
+    while let Some(component) = components.next() {
+        if components.peek().is_none() {
             break;
         }
-        if fs::symlink_metadata(&current).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        current.push(component.as_os_str());
+        let is_symlink = if let Some(&cached) = cache.get(&current) {
+            cached
+        } else {
+            let sym =
+                fs::symlink_metadata(&current).is_ok_and(|meta| meta.file_type().is_symlink());
+            cache.insert(current.clone(), sym);
+            sym
+        };
+        if is_symlink {
             return true;
         }
     }
     false
 }
 
-fn check_prefix_allowed(ctx: &Ctx, p: &Path) -> bool {
-    let home = ctx.home.as_path();
+fn check_prefix_allowed(home: &Path, never_touch: &[PathBuf; 7], p: &Path) -> bool {
     let tmp = Path::new("/tmp");
     let var_tmp = Path::new("/var/tmp");
-    if is_never_touch_home_path(ctx, p) {
+    if is_never_touch_home_path(home, never_touch, p) {
         return false;
     }
     if p.starts_with(home) || p.starts_with(tmp) || p.starts_with(var_tmp) {
@@ -174,20 +187,12 @@ pub fn remove_items(
             }
         }
     }
-    let open_files = if item.id == "tmp" {
-        ctx.proc_root
-            .as_deref()
-            .map(crate::system::proc::open_files)
-            .transpose()
-            .map_err(ExecError::Io)?
-    } else {
-        None
-    };
-
+    let home = ctx.home.as_path();
+    let never_touch = never_touch_home_roots(ctx);
     let now = SystemTime::now();
     if let CleanAction::TruncatePaths(paths) = &item.action {
         for path in paths {
-            if !check_prefix_allowed(ctx, path) || has_symlink_ancestor(path) {
+            if !check_prefix_allowed(home, &never_touch, path) || has_symlink_ancestor(path) {
                 errors.push(format!("refusing unsafe truncate: {}", path.display()));
                 continue;
             }
@@ -195,6 +200,7 @@ pub fn remove_items(
                 Ok(_) => {
                     removed = removed.saturating_add(1);
                 }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(error) => errors.push(format!("{}: {error}", path.display())),
             }
         }
@@ -210,7 +216,31 @@ pub fn remove_items(
     let Some(paths) = item.action.as_paths() else {
         return Err(ExecError::Other("action is not path-based".to_string()));
     };
-    for path in paths {
+    let open_files: Option<HashSet<PathBuf>> = if paths.is_empty() {
+        None
+    } else if item.id == "tmp" {
+        ctx.proc_root
+            .as_deref()
+            .map(crate::system::proc::open_files)
+            .transpose()
+            .map_err(ExecError::Io)?
+            .map(|files| files.into_iter().collect())
+    } else {
+        ctx.proc_root
+            .as_deref()
+            .and_then(|root| crate::system::proc::open_files(root).ok())
+            .map(|files| files.into_iter().collect())
+    };
+    let open_skip_label = if item.id == "tmp" {
+        "open file"
+    } else {
+        "skipped (open fd)"
+    };
+    let mut symlink_cache: HashMap<PathBuf, bool> = HashMap::new();
+    for (index, path) in paths.iter().enumerate() {
+        if index & 0xff == 0 && crate::ui::signal::interrupted() {
+            break;
+        }
         if path.as_os_str().is_empty() {
             continue;
         }
@@ -222,7 +252,7 @@ pub fn remove_items(
             errors.push(format!("refusing non-normalized path: {}", path.display()));
             continue;
         }
-        if !check_prefix_allowed(ctx, path) {
+        if !check_prefix_allowed(home, &never_touch, path) {
             errors.push(format!("outside allowed prefix: {}", path.display()));
             continue;
         }
@@ -230,29 +260,20 @@ pub fn remove_items(
             .as_ref()
             .is_some_and(|files| files.contains(path))
         {
-            skipped.push(format!("open file: {}", path.display()));
+            skipped.push(format!("{open_skip_label}: {}", path.display()));
             continue;
         }
-        if has_symlink_ancestor(path) {
+        if has_symlink_ancestor_cached(path, &mut symlink_cache) {
             skipped.push(format!("symlink ancestor: {}", path.display()));
-            continue;
-        }
-        if let Ok(metadata) = fs::symlink_metadata(path)
-            && metadata.file_type().is_symlink()
-        {
-            skipped.push(format!("skipped (symlink): {}", path.display()));
-            continue;
-        }
-        if let Some(proc_root) = ctx.proc_root.as_deref()
-            && let Ok(open) = crate::system::proc::open_files(proc_root)
-            && open.contains(path)
-        {
-            skipped.push(format!("skipped (open fd): {}", path.display()));
             continue;
         }
         match fs::symlink_metadata(path) {
             Ok(meta) => {
                 let kind = entry_kind(&meta.file_type());
+                if kind == EntryKind::Symlink {
+                    skipped.push(format!("skipped (symlink): {}", path.display()));
+                    continue;
+                }
                 if is_protected_path(path, kind) {
                     skipped.push(format!("protected: {}", path.display()));
                     continue;
@@ -268,21 +289,6 @@ pub fn remove_items(
                     skipped.push(format!("{reason}: {}", path.display()));
                     continue;
                 }
-                if kind == EntryKind::Symlink {
-                    let result = if trash {
-                        super::trash::to_trash(&ctx.home, path, &ctx.run_id, removed as usize)
-                    } else {
-                        fs::remove_file(path)
-                    };
-                    if let Err(e) = result {
-                        errors.push(format!("{}: {}", path.display(), e));
-                    } else {
-                        removed += 1;
-                        staged += u64::from(trash);
-                    }
-
-                    continue;
-                }
                 if kind == EntryKind::Dir {
                     errors.push(format!(
                         "refusing to recursively delete directory: {}",
@@ -296,15 +302,17 @@ pub fn remove_items(
                     } else {
                         fs::remove_file(path)
                     };
-                    if let Err(e) = result {
-                        errors.push(format!("{}: {}", path.display(), e));
-                    } else {
-                        removed += 1;
-                        if trash {
-                            staged += 1;
-                        } else {
-                            freed += sz;
+                    match result {
+                        Ok(()) => {
+                            removed += 1;
+                            if trash {
+                                staged += 1;
+                            } else {
+                                freed += sz;
+                            }
                         }
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                        Err(e) => errors.push(format!("{}: {}", path.display(), e)),
                     }
                     continue;
                 } else {
@@ -312,6 +320,7 @@ pub fn remove_items(
                     continue;
                 }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => {
                 errors.push(format!("{}: {}", path.display(), e));
                 continue;

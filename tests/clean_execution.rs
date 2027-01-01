@@ -418,3 +418,129 @@ fn scripted_json_emits_single_clean_report_document() {
     assert_eq!(json["kind"], "clean");
     assert_eq!(json["run"]["dry_run"], true);
 }
+
+#[test]
+fn vanished_files_do_not_fail_execution() {
+    let dir = tempfile::tempdir().expect("home");
+    let vanished = dir
+        .path()
+        .join(".cache/zen/profile/cache2/entries/gone.bin");
+    let existing = dir
+        .path()
+        .join(".cache/zen/profile/cache2/entries/real.bin");
+    std::fs::create_dir_all(existing.parent().expect("parent")).expect("mkdir");
+    std::fs::write(&existing, b"stale").expect("write");
+    std::fs::File::open(&existing)
+        .expect("open")
+        .set_times(
+            std::fs::FileTimes::new()
+                .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)),
+        )
+        .expect("set mtime");
+
+    let mut ctx = Ctx::for_test(dir.path().to_path_buf());
+    ctx.proc_root = None;
+    let execution_plan = Plan {
+        selected: vec![PlanItem {
+            id: "user-cache",
+            needs_sudo: false,
+            tier: Tier::Safe,
+            action: CleanAction::DeletePaths(vec![vanished, existing.clone()]),
+            paths: Vec::new(),
+            purge_ack: false,
+            volume_confirmed: false,
+            guard_overridden: false,
+        }],
+        gate_ack: BTreeMap::new(),
+        keep_days: Some(1),
+        dry_run: false,
+        trash: false,
+        schema: sweep::SCHEMA_VERSION,
+    };
+
+    let report = exec::execute(&ctx, &execution_plan).expect("execute");
+
+    assert_eq!(report.exit_hint, ExitCode::Ok);
+    assert!(
+        report.items[0].errors.is_empty(),
+        "{:?}",
+        report.items[0].errors
+    );
+    assert_eq!(report.items[0].removed, 1);
+    assert!(!existing.exists());
+}
+
+#[test]
+fn large_deletion_with_open_fds_stays_fast() {
+    let dir = tempfile::tempdir().expect("home");
+    let cache_dir = dir.path().join(".cache/bulk");
+    std::fs::create_dir_all(&cache_dir).expect("mkdir");
+    let old_time = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let mut paths = Vec::with_capacity(1_500);
+    for i in 0..1_500 {
+        let p = cache_dir.join(format!("file-{i:04}.bin"));
+        std::fs::write(&p, b"x").expect("write");
+        std::fs::File::open(&p)
+            .expect("open")
+            .set_times(std::fs::FileTimes::new().set_modified(old_time))
+            .expect("mtime");
+        paths.push(p);
+    }
+    let open_target = paths[0].clone();
+
+    let proc_root = dir.path().join(".fake-proc");
+    let dummy_target = dir.path().join(".cache/other-dummy");
+    std::fs::write(&dummy_target, b"d").expect("dummy");
+    for pid in 1..=100 {
+        let fd_dir = proc_root.join(pid.to_string()).join("fd");
+        std::fs::create_dir_all(&fd_dir).expect("fd dir");
+        std::fs::write(proc_root.join(pid.to_string()).join("comm"), "worker\n").expect("comm");
+        for fd in 3..13 {
+            let target = if pid == 50 && fd == 7 {
+                &open_target
+            } else {
+                &dummy_target
+            };
+            std::os::unix::fs::symlink(target, fd_dir.join(fd.to_string())).expect("fd symlink");
+        }
+    }
+
+    let mut ctx = Ctx::for_test(dir.path().to_path_buf());
+    ctx.proc_root = Some(proc_root);
+    let execution_plan = Plan {
+        selected: vec![PlanItem {
+            id: "user-cache",
+            needs_sudo: false,
+            tier: Tier::Safe,
+            action: CleanAction::DeletePaths(paths.clone()),
+            paths,
+            purge_ack: false,
+            volume_confirmed: false,
+            guard_overridden: false,
+        }],
+        gate_ack: BTreeMap::new(),
+        keep_days: Some(1),
+        dry_run: false,
+        trash: false,
+        schema: sweep::SCHEMA_VERSION,
+    };
+
+    let started = std::time::Instant::now();
+    let report = exec::execute(&ctx, &execution_plan).expect("execute");
+    let elapsed = started.elapsed();
+
+    assert!(
+        elapsed < std::time::Duration::from_secs(5),
+        "deletion took {elapsed:?} (expected < 5s)"
+    );
+    assert_eq!(report.exit_hint, ExitCode::Ok);
+    assert!(report.items[0].errors.is_empty());
+    assert_eq!(report.items[0].removed, 1_499);
+    assert!(open_target.exists(), "open file must survive");
+    assert!(
+        report.items[0]
+            .skipped
+            .iter()
+            .any(|s| s.contains("skipped (open fd)"))
+    );
+}

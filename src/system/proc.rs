@@ -2,7 +2,9 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
-pub const BROWSERS: &[&str] = &["firefox", "chromium", "chrome", "brave", "edge", "msedge"];
+pub const BROWSERS: &[&str] = &[
+    "firefox", "zen", "zen-bin", "chromium", "chrome", "brave", "edge", "msedge",
+];
 pub const EDITORS: &[&str] = &[
     "code",
     "cursor",

@@ -45,6 +45,7 @@ pub fn target_paths(ctx: &Ctx) -> Vec<PathBuf> {
 
     for root in [
         cache.join("mozilla/firefox"),
+        cache.join("zen"),
         ctx.home.join("snap/firefox/common/.cache/mozilla/firefox"),
     ] {
         for profile in super::child_dirs(&root) {

@@ -48,7 +48,20 @@ pub fn target_paths(ctx: &Ctx) -> Vec<PathBuf> {
     paths
 }
 
+fn dir_is_writable(dir: &Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt as _;
+    let Ok(c_path) = CString::new(dir.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `c_path` is a valid NUL-terminated path string.
+    unsafe { libc::access(c_path.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
+}
+
 fn add_matching_files(root: &Path, paths: &mut Vec<PathBuf>) {
+    if !dir_is_writable(root) {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
@@ -68,6 +81,9 @@ fn add_matching_files(root: &Path, paths: &mut Vec<PathBuf>) {
 fn add_journal_rotations(var_log_root: &Path, paths: &mut Vec<PathBuf>) {
     let root = var_log_root.join("journal");
     for machine in super::child_dirs(&root) {
+        if !dir_is_writable(&machine) {
+            continue;
+        }
         if let Ok(entries) = std::fs::read_dir(machine) {
             for entry in entries.flatten() {
                 let path = entry.path();
@@ -107,6 +123,9 @@ fn add_thunderbird_logs(ctx: &Ctx, paths: &mut Vec<PathBuf>) {
     let root = ctx.home.join(".cache/thunderbird");
     for profile in super::child_dirs(&root) {
         let mail = profile.join("Mail");
+        if !dir_is_writable(&mail) {
+            continue;
+        }
         if let Ok(entries) = std::fs::read_dir(mail) {
             for entry in entries.flatten() {
                 let path = entry.path();

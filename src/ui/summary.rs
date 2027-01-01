@@ -98,6 +98,36 @@ pub fn render_summary(report: &RunReport, theme: &Theme) -> String {
         "  {}\n",
         pal.ansi(theme::INK_DIM, &format!("{bl}{bar}{br}"))
     ));
+    if errors > 0 {
+        let mut shown = 0usize;
+        for item in &report.items {
+            for err in &item.errors {
+                if shown < 3 {
+                    let prefix = pal.ansi(theme::DESTRUCTIVE, &format!("  error: [{}]", item.id));
+                    let msg = pal.ansi(theme::INK_MUTED, err);
+                    out.push_str(&format!("{prefix} {msg}\n"));
+                    shown += 1;
+                }
+            }
+        }
+        if errors > shown {
+            out.push_str(&format!(
+                "{}\n",
+                pal.ansi(
+                    theme::INK_DIM,
+                    &format!(
+                        "  ... and {} more (see ~/.local/state/sweep/logs/)",
+                        errors - shown
+                    ),
+                )
+            ));
+        } else {
+            out.push_str(&format!(
+                "{}\n",
+                pal.ansi(theme::INK_DIM, "  details: ~/.local/state/sweep/logs/")
+            ));
+        }
+    }
     out
 }
 
@@ -152,5 +182,37 @@ mod tests {
         );
         assert!(uni.contains('╭') && uni.contains('╯'));
         assert!(!uni.contains('\x1b'));
+    }
+
+    #[test]
+    fn summary_receipt_shows_capped_error_details_and_log_path() {
+        let mut report = sample_report();
+        report.items.push(crate::exec::ItemReport {
+            id: "log-rotate",
+            freed: 0,
+            removed: 0,
+            staged: 0,
+            skipped: Vec::new(),
+            errors: vec![
+                "err 1".into(),
+                "err 2".into(),
+                "err 3".into(),
+                "err 4".into(),
+            ],
+        });
+        let rendered = render_summary(
+            &report,
+            &Theme {
+                color: false,
+                unicode: false,
+            },
+        );
+        assert!(rendered.is_ascii(), "{rendered:?}");
+        assert!(!rendered.contains('\x1b'));
+        assert!(rendered.contains("completed with errors"));
+        assert!(rendered.contains("error: [log-rotate] err 1"));
+        assert!(rendered.contains("error: [log-rotate] err 3"));
+        assert!(!rendered.contains("err 4"));
+        assert!(rendered.contains("... and 1 more (see ~/.local/state/sweep/logs/)"));
     }
 }

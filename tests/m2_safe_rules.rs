@@ -215,3 +215,91 @@ fn journal_user_scan_supports_both_runtime_and_persistent_roots() {
     assert_eq!(result.info.bytes, 300);
     assert_eq!(result.info.files, 2);
 }
+
+#[test]
+fn log_rotate_skips_unwritable_directories() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    // Skip only when running as root (root bypasses 0555 DAC checks).
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+
+    struct RestorePerms(PathBuf);
+    impl Drop for RestorePerms {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    let temp = tempfile::tempdir().expect("home");
+    let home = temp.path();
+    let log_dir = home.join(".fake-var-log");
+    let btmp = seed(home, ".fake-var-log/btmp.1", 512);
+    set_age(&btmp, Duration::from_secs(86_400 * 2));
+
+    let _restore = RestorePerms(log_dir.clone());
+    std::fs::set_permissions(&log_dir, std::fs::Permissions::from_mode(0o555)).expect("chmod 0555");
+
+    let mut ctx = Ctx::for_test(home.to_path_buf());
+    ctx.var_log_root = log_dir;
+
+    assert!(matches!(
+        LogRotateRule.detect(&ctx),
+        sweep::rules::Detect::NotApplicable { .. }
+    ));
+    let scan = LogRotateRule.scan(&ctx, &service()).expect("scan");
+    assert!(scan.info.candidates.is_empty());
+    assert_eq!(scan.info.files, 0);
+}
+
+#[test]
+fn user_cache_excludes_aur_builds_directories() {
+    let temp = tempfile::tempdir().expect("home");
+    let home = temp.path();
+    let yay = seed(home, ".cache/yay/pkg/src/a.o", 500);
+    let paru = seed(home, ".cache/paru/aur.json", 300);
+    let ordinary = seed(home, ".cache/ordinary/b.bin", 100);
+    for path in [
+        yay.parent().expect("yay parent"),
+        home.join(".cache/yay").as_path(),
+        paru.parent().expect("paru parent"),
+        ordinary.parent().expect("ordinary parent"),
+    ] {
+        set_age(path, Duration::from_secs(3600));
+    }
+
+    let ctx = Ctx::for_test(home.to_path_buf());
+    let out = scan::run_with_candidates(&ctx, Arc::new(AtomicBool::new(false)), None, true);
+    let user_cache = out
+        .results
+        .iter()
+        .find(|result| result.id == "user-cache")
+        .expect("user-cache");
+    assert_eq!(user_cache.info.bytes, 100);
+    assert_eq!(user_cache.info.candidates, vec![ordinary]);
+}
+
+#[test]
+fn browser_cache_covers_zen_and_guards_zen_bin() {
+    let temp = tempfile::tempdir().expect("home");
+    let home = temp.path();
+    let zen_cache = seed(
+        home,
+        ".cache/zen/abc.default/cache2/entries/cache.bin",
+        1024,
+    );
+    let ctx = Ctx::for_test(home.to_path_buf());
+    let result = BrowserCacheRule.scan(&ctx, &service()).expect("scan");
+    assert_eq!(result.info.bytes, 1024);
+    assert_eq!(result.info.candidates, vec![zen_cache]);
+
+    let procs = vec![sweep::system::proc::ProcessInfo {
+        pid: 42,
+        comm: "zen-bin".into(),
+    }];
+    assert_eq!(
+        sweep::system::proc::matching_process(&procs, sweep::system::proc::BROWSERS).as_deref(),
+        Some("zen-bin")
+    );
+}

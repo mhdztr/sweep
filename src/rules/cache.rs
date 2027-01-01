@@ -42,7 +42,7 @@ impl Rule for UserCacheRule {
     }
     fn scan(&self, ctx: &Ctx, svc: &ScanService) -> Result<RuleScan, ScanError> {
         let keep: Vec<String> = ctx.config.rules.user_cache.keep.clone();
-        let overlaps: Vec<_> = overlap_paths(ctx)
+        let overlaps: std::collections::HashSet<_> = overlap_paths(ctx)
             .into_iter()
             .map(|(_, path)| path)
             .collect();
@@ -50,8 +50,8 @@ impl Rule for UserCacheRule {
         // Prune at depth == 1 ONLY (children of the `.cache` root):
         // whitelisted keeps + hot entries. No gate.
         let prune: Arc<walker::PruneFn> =
-            Arc::new(move |_path: &std::path::Path, info: &EntryInfo| {
-                if overlaps.iter().any(|root| root == _path) {
+            Arc::new(move |path: &std::path::Path, info: &EntryInfo| {
+                if overlaps.contains(path) {
                     return Prune::Drop(SkipKind::Overlap);
                 }
                 if info.depth != 1 {
@@ -143,6 +143,10 @@ pub(crate) fn overlap_paths(ctx: &Ctx) -> Vec<(&'static str, std::path::PathBuf)
                 .into_iter()
                 .map(|path| ("log-rotate", path)),
         );
+    }
+    if ctx.config.rules.aur_builds.enabled {
+        paths.push(("aur-builds", cache.join("paru")));
+        paths.push(("aur-builds", cache.join("yay")));
     }
     paths
         .into_iter()

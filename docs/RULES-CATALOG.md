@@ -91,7 +91,8 @@ selection defaults only; confirmation gates remain mandatory.
 - **Config:** `[rules.user-cache] keep = [...]` (default `[]`), `enabled`.
 - **Note:** `thumbnails` and other dedicated cache rules remain separate;
   scan accounting subtracts overlaps with thumbnails, browser/editor/tool/app
-  caches, rotated cache logs, and XDG crash-state targets.
+  caches, AUR build dirs (`~/.cache/{paru,yay}`), rotated cache logs, and XDG
+  crash-state targets.
 - **Tests:** whitelist survivor; hot-write skip; byte accounting excludes sibling rules.
 
 ## 3. `thumbnails`: Thumbnail cache, `+` safe
@@ -120,11 +121,12 @@ selection defaults only; confirmation gates remain mandatory.
 ## 6. `browser-cache`: Browser caches, `+` safe
 - **Targets (globs):**
   - Firefox: `~/.cache/mozilla/firefox/*/cache2`, `startupCache`, `OfflineCache`
+  - Zen Browser: `~/.cache/zen/*/cache2`, `startupCache`, `OfflineCache`
   - Chromium family: `~/.cache/{chromium,google-chrome,BraveSoftware/Brave-Browser,microsoft-edge}/*/Cache`, `Code Cache`, `GPUCache`, `Service Worker/CacheStorage`
   - Snap FF (Arch rarely): `~/snap/firefox/common/.cache/mozilla/firefox/*/cache2`
 - **Action:** delete matched dirs only (never `~/.cache/mozilla/firefox/*` profiles:
   cookies/logins live there; `Service Worker` **only** `CacheStorage` subtree).
-- **Guard:** browser process running (`firefox|chromium|chrome|brave|edge|msedge` comm
+- **Guard:** browser process running (`firefox|zen|zen-bin|chromium|chrome|brave|edge|msedge` comm
   match) → row pre-unchecked; if user checks it anyway, P6 confirmation is
   required. Execution rechecks the process.
 - **Age:** skip entries modified < 5 min; execution rechecks candidate mtimes.
@@ -183,9 +185,8 @@ selection defaults only; confirmation gates remain mandatory.
 - **Action:** delete matching files only (never the live `journal/` files, never
   current `syslog`/`Xorg.0.log`).
 - **Age:** rotated suffix implies age; still skip < 1 day and recheck at execution.
-- **Guard:** none. **Sudo:** no. `/var/log` entries are attempted in the user
-  pass; unreadable or undeletable entries are reported as per-item errors and
-  are never escalated.
+- **Guard:** none. **Sudo:** no. Unwritable `/var/log` directories are skipped
+  in the unprivileged pass instead of failing with permission-denied errors.
 - **Config:** `enabled`. **Tests:** live log survives, `.gz`/`.1` removed.
 
 ## 11. `xdg-state-junk`: Crash dumps, `+` safe
