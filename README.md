@@ -130,7 +130,7 @@ Download the archive for `x86_64-unknown-linux-musl`, `x86_64-unknown-linux-gnu`
 
 ```sh
 sha256sum -c checksums.sha256
-gh attestation verify sweep-v0.2.1-x86_64-unknown-linux-musl.tar.gz -R mhdztr/sweep
+gh attestation verify sweep-v0.2.2-x86_64-unknown-linux-musl.tar.gz -R mhdztr/sweep
 ```
 
 Extract and place `sweep` on your `PATH`. Release archives also include shell completions (`bash`, `zsh`, `fish`), `man sweep`, and disabled-by-default systemd report units.

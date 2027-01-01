@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2027-01-01
+
+### Fixed
+
+- Hoisted `/proc/*/fd` open-file scanning out of the per-file deletion loop in
+  `src/exec/del.rs` (once per rule into a `HashSet`), cached ancestor symlink
+  checks, precomputed never-touch roots, and merged duplicate
+  `symlink_metadata` calls — cutting ~120k-file cleanups from ~16 minutes down
+  to seconds.
+- Treated `NotFound` races on files vanishing between scan and deletion as
+  benign instead of failing the run with exit code `3`.
+- Skipped unwritable `/var/log` directories in unprivileged `log-rotate` scans
+  instead of failing with `Permission denied`.
+- Excluded `aur-builds` (`~/.cache/paru`, `~/.cache/yay`) from `user-cache`
+  overlaps so safe cleanup does not sweep caution-tier AUR checkouts.
+
+### Added
+
+- Added Zen Browser (`~/.cache/zen/*/{cache2,startupCache,OfflineCache}` and
+  `zen` / `zen-bin` process guard) to `browser-cache`.
+- Displayed up to 3 per-rule error details and the
+  `~/.local/state/sweep/logs/` path below the summary receipt when errors occur.
+
+### Changed
+
+- Updated `.github/workflows/release.yml` to publish GitHub Releases directly
+  instead of creating drafts.
+- Promoted `pip` / `pipx` / `uv` (`sweep-linux`) to the top of `README.md`'s
+  Install section.
+
 ## [0.2.1] - 2027-01-01
 
 ### Added

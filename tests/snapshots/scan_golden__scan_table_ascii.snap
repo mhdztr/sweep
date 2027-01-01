@@ -2,7 +2,7 @@
 source: tests/scan_golden.rs
 expression: output
 ---
-sweep 0.2.1 - storage cleaner
+sweep 0.2.2 - storage cleaner
 root: 1 TiB total - 512 GiB used - 20.1 KiB reclaimable
 
  ---------------------------------------------------------------------------------------------------------------------
